@@ -29,11 +29,15 @@ test('300 random 3D frames agree with an independent numpy solver', { skip }, ()
         assert.ok(Math.abs(got.nodes[i][field][a] - v) <= 1e-8 * s, `job ${k} ${n.id}.${field}[${a}]: ${got.nodes[i][field][a]} vs ${v}`);
       }));
     }
+    // Absolute slack scales with the job's largest moment, like the nodal checks above:
+    // a member that carries no moment reports roundoff noise of order 1e-15 x that scale,
+    // which a fixed 1e-9 N.m floor misreads as a disagreement on large models.
+    const momentScale = Math.max(1e-12, ...ref.members.map(m => m.peakMoment), ...got.members.map(m => m.maxBendingMoment));
     ref.members.forEach((m, i) => {
       const g = got.members[i];
       // The oracle samples 4001 stations; the exact peak can only be equal or slightly higher.
-      assert.ok(g.maxBendingMoment >= m.peakMoment * (1 - 1e-9) - 1e-9, `job ${k} ${m.id} peak below sampled maximum`);
-      assert.ok(g.maxBendingMoment <= m.peakMoment * (1 + 1e-6) + 1e-6, `job ${k} ${m.id} peak above sampled maximum`);
+      assert.ok(g.maxBendingMoment >= m.peakMoment * (1 - 1e-9) - 1e-9 * momentScale, `job ${k} ${m.id} peak below sampled maximum`);
+      assert.ok(g.maxBendingMoment <= m.peakMoment * (1 + 1e-6) + 1e-6 * momentScale, `job ${k} ${m.id} peak above sampled maximum`);
     });
   });
 });
