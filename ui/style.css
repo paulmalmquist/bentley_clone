@@ -100,8 +100,8 @@ footer{display:flex;justify-content:space-between;gap:14px;padding:13px 2px;colo
 button.metric{display:block;text-align:left;color:var(--ink)}
 button.metric:hover{border-color:#7a9a84;background:#fcfefa}
 button.metric .metric-detail::after{content:" ↗";color:#517869}
-#hydraulic-warnings summary{cursor:pointer}
-#hydraulic-warnings ul{margin:6px 0 0;padding-left:22px}
+#analysis-advisories summary{cursor:pointer}
+#analysis-advisories ul{margin:6px 0 0;padding-left:22px}
 @media(max-width:820px){.case-inputs{display:none}}
 @media(max-width:610px){.heading-actions{flex-wrap:wrap}}
 

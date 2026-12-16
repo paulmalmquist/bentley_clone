@@ -182,19 +182,55 @@ function memberResult(element, u, pressure) {
   const { moment, station } = peakBending(localEndForces, q, length);
   const maxBendingStress = moment * (section.outerDiameter / 2) / inertia;
   const hoopStress = pressure * bore / (2 * section.wallThickness);
+  // Closed-end longitudinal pressure stress, P·d²/(D²−d²). Not included in axial stress or reactions.
+  const longitudinalPressureStress = pressure * bore * bore / (section.outerDiameter ** 2 - bore * bore);
   // The two faces of a member have opposite outward normals. Tension is positive on both.
   const axialStressFrom = -localEndForces[0] / area;
   const axialStressTo = localEndForces[6] / area;
   const maxAxialStress = Math.max(Math.abs(axialStressFrom), Math.abs(axialStressTo));
   const shaftTorque = Math.max(Math.abs(localEndForces[3]), Math.abs(localEndForces[9]));
   const maxTorsionalShear = shaftTorque * section.outerDiameter / (4 * inertia);
-  if (![...localEndForces, length, station, moment, maxBendingStress, hoopStress, maxAxialStress, maxTorsionalShear].every(Number.isFinite)) {
+  if (![...localEndForces, length, station, moment, maxBendingStress, hoopStress, longitudinalPressureStress, maxAxialStress, maxTorsionalShear].every(Number.isFinite)) {
     throw new Error('Non-finite results in member ' + member.id + '. Check units and input magnitudes.');
   }
   return {
     id: member.id, length, localEndForces, maxBendingStation: station, maxBendingMoment: moment,
-    maxBendingStress, axialStressFrom, axialStressTo, maxAxialStress, maxTorsionalShear, hoopStress
+    maxBendingStress, axialStressFrom, axialStressTo, maxAxialStress, maxTorsionalShear, hoopStress,
+    longitudinalPressureStress
   };
+}
+
+// Thresholds above which linear small-displacement beam theory stops describing the line.
+export const LIMITS = { rotation: 0.05, spanFraction: 0.02 };
+
+// Advisories flag results that are arithmetically correct but physically doubtful. They never
+// change a number: an engineer decides whether the assumption that produced them still holds.
+function frameWarnings(model, loadCase, nodeResults, memberResults) {
+  const warnings = [];
+  const longest = Math.max(...memberResults.map(m => m.length));
+  let rotation = { value: 0 }, translation = { value: 0 };
+  for (const n of nodeResults) {
+    const r = Math.hypot(...n.rotation), u = Math.hypot(...n.translation);
+    if (r > rotation.value) rotation = { value: r, id: n.id };
+    if (u > translation.value) translation = { value: u, id: n.id };
+  }
+  if (rotation.value > LIMITS.rotation || translation.value > LIMITS.spanFraction * longest) {
+    warnings.push(`Large movement (${(translation.value * 1000).toPrecision(4)} mm at ${translation.id}, ` +
+      `${rotation.value.toPrecision(3)} rad at ${rotation.id}). Small-displacement linear theory no longer applies; check loads, units and supports.`);
+  }
+  // A support that restrains vertical translation but is not an anchor is usually a resting support.
+  const down = Math.sign(loadCase.gravity[2]);
+  if (down < 0) {
+    for (const [i, node] of model.nodes.entries()) {
+      if (!node.restraints[2] || node.restraints.every(Boolean)) continue;
+      const fz = nodeResults[i].reactionForce[2];
+      if (fz < -1e-6) {
+        warnings.push(`Support ${node.id} pulls the pipe down with ${(-fz).toPrecision(4)} N. A resting support would lift off; ` +
+          'model it as a guide or hold-down only if the hardware provides one.');
+      }
+    }
+  }
+  return warnings;
 }
 
 export function solveFrame(model, caseId) {
@@ -242,8 +278,10 @@ export function solveFrame(model, caseId) {
       reactionForce: r.slice(0, 3), reactionMoment: r.slice(3),
     };
   });
+  const memberResults = elements.map(el => memberResult(el, u, loadCase.pressure));
   return {
-    caseId, nodes: nodeResults, members: elements.map(el => memberResult(el, u, loadCase.pressure)),
+    caseId, nodes: nodeResults, members: memberResults,
     equilibrium: checkEquilibrium(model, loadCase, nodeResults),
+    warnings: frameWarnings(model, loadCase, nodeResults, memberResults),
   };
 }

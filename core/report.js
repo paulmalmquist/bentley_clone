@@ -21,8 +21,8 @@ function structuralTables(result) {
     result.nodes.map(n => [n.id, ...n.translation.map(x => num(x*1000)), ...n.rotation.map(num)]));
   const reactions = table(['Node','Fx (N)','Fy (N)','Fz (N)','Mx (N·m)','My (N·m)','Mz (N·m)'],
     result.nodes.map(n => [n.id, ...n.reactionForce.map(num), ...n.reactionMoment.map(num)]));
-  const stresses = table(['Member','Length (m)','Peak bending (MPa)','Peak station from start (m)','Axial start (MPa)','Axial end (MPa)','Torsional shear (MPa)','Hoop (MPa)'],
-    result.members.map(m => [m.id,num(m.length),num(m.maxBendingStress/1e6),num(m.maxBendingStation*m.length),num(m.axialStressFrom/1e6),num(m.axialStressTo/1e6),num(m.maxTorsionalShear/1e6),num(m.hoopStress/1e6)]));
+  const stresses = table(['Member','Length (m)','Peak bending (MPa)','Peak station from start (m)','Axial start (MPa)','Axial end (MPa)','Torsional shear (MPa)','Hoop (MPa)','Longitudinal pressure (MPa)'],
+    result.members.map(m => [m.id,num(m.length),num(m.maxBendingStress/1e6),num(m.maxBendingStation*m.length),num(m.axialStressFrom/1e6),num(m.axialStressTo/1e6),num(m.maxTorsionalShear/1e6),num(m.hoopStress/1e6),num(m.longitudinalPressureStress/1e6)]));
   const ends = table(['Member','End','Fx (N)','Fy (N)','Fz (N)','Mx (N·m)','My (N·m)','Mz (N·m)'],
     result.members.flatMap(m => ['from','to'].map((end,i) => [m.id,end,...m.localEndForces.slice(6*i,6*i+6).map(num)])));
   const balance = result.equilibrium;
@@ -30,7 +30,8 @@ function structuralTables(result) {
     ' N (limit '+num(balance.forceTolerance)+' N). Moment residual about '+escape(balance.originNode)+': '+
     num(balance.momentNorm)+' N·m (limit '+num(balance.momentTolerance)+' N·m). '+
     (balance.withinTolerance ? 'Within numerical tolerance.' : 'Review the residual before interpreting results.')+'</p>' : '';
-  return balanceText+'<h3>Nodal movement</h3>'+movement+'<h3>Global support reactions on the piping</h3>'+reactions+
+  const advisories = (result.warnings ?? []).map(w => '<li>'+escape(w)+'</li>').join('');
+  return balanceText+(advisories ? '<h3>Advisories</h3><ul>'+advisories+'</ul>' : '')+'<h3>Nodal movement</h3>'+movement+'<h3>Global support reactions on the piping</h3>'+reactions+
     '<h3>Nominal straight-pipe stresses</h3>'+stresses+'<h3>Member end actions in local axes</h3>'+ends;
 }
 
@@ -60,6 +61,6 @@ export function makeReport(model, caseId, structural, hydraulic, errors = {}) {
 ${block(structural,structuralTables,errors.structural || 'Structural results unavailable for this report.')}
 <h2>Steady hydraulics</h2>
 ${block(hydraulic,hydraulicTables,errors.hydraulic || (model.hydraulics?'Hydraulic results unavailable for this report.':'Hydraulic boundary conditions were omitted.'))}
-<h2>Interpretation</h2><p>Structural members are straight linear-elastic beams with rigid joints and fixed restraints or bilateral ground springs. Prescribed support movements apply on fixed axes. Pressure contributes only to the nominal hoop estimate. Hydraulic pressures are calculated independently. Nodal translations exclude interior deflection between nodes. These results support engineering evaluation. Code allowables, fitting stress intensification, pressure thrust, dynamic loads and design approval are outside this analysis.</p>
+<h2>Interpretation</h2><p>Structural members are straight linear-elastic beams with rigid joints and fixed restraints or bilateral ground springs. Prescribed support movements apply on fixed axes. Pressure contributes only to the nominal hoop and closed-end longitudinal stress estimates; it does not enter reactions or movement. Hydraulic pressures are calculated independently. Nodal translations exclude interior deflection between nodes. These results support engineering evaluation. Code allowables, fitting stress intensification, pressure thrust, dynamic loads and design approval are outside this analysis.</p>
 <details><summary>Complete model and full-precision results (SI JSON)</summary><pre>${escape(JSON.stringify(snapshot,null,2))}</pre></details></html>`;
 }

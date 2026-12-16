@@ -302,6 +302,7 @@ function renderInspector() {
     if (row && state.mode === 'structural') {
       groups.push(inspectGroup('Nominal stress · MPa', [
         ['Peak bending', formatted(row.maxBendingStress/1e6,5)], ['Hoop', formatted(row.hoopStress/1e6,5)],
+        ['Longitudinal pressure', formatted(row.longitudinalPressureStress/1e6,5)],
         ['Axial at ' + modelRow.from,formatted(row.axialStressFrom/1e6,5)],
         ['Axial at ' + modelRow.to,formatted(row.axialStressTo/1e6,5)],
         ['Peak torsional shear',formatted(row.maxTorsionalShear/1e6,5)]
@@ -434,10 +435,11 @@ function render() {
   const message = state.mode === 'structural' ? (state.structuralError || equilibriumWarning) : state.hydraulicError;
   el('analysis-status').textContent = message;
   el('analysis-status').hidden = !message;
-  const warnings = state.mode === 'hydraulic' ? state.hydraulic?.warnings ?? [] : [];
-  const details = el('hydraulic-warnings');
+  const warnings = (state.mode === 'hydraulic' ? state.hydraulic?.warnings : state.structural?.warnings) ?? [];
+  const noun = state.mode === 'hydraulic' ? 'hydraulic' : 'structural';
+  const details = el('analysis-advisories');
   details.hidden = !warnings.length;
-  details.querySelector('summary').textContent = warnings.length + (warnings.length === 1 ? ' hydraulic advisory' : ' hydraulic advisories');
+  details.querySelector('summary').textContent = warnings.length + ' ' + noun + (warnings.length === 1 ? ' advisory' : ' advisories');
   details.querySelector('ul').replaceChildren(...warnings.map(w => element('li','',w)));
   el('export-epanet').hidden = state.mode !== 'hydraulic';
   el('export-epanet').disabled = !state.hydraulic;

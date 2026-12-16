@@ -38,6 +38,7 @@ The workbench accepts up to 100 nodes. Real elbow flexibility, fitting stress-in
 - [AutoPIPE requirements and feature gaps](docs/requirements.md)
 - [Open-source alternatives and reuse decision](docs/open-source.md) — Datum Pipe, Pipe Stress Infinity, SWBPIPE, EPANET
 - [Structural method and sign conventions](docs/structural-method.md) · [Hydraulic method and boundaries](docs/hydraulic-method.md)
+- [Red-team review, findings and roadmap](docs/red-team-review.md)
 - [Independent beam and frame benchmarks](docs/structural-benchmarks.md) · [Pipe Stress Infinity comparison](docs/psi-comparison.md) · [EPANET comparison](docs/epanet-comparison.md)
 
 ## Batch use and verification
@@ -52,7 +53,7 @@ node bin/pipework.js epanet examples/cooling-water.json > cooling-water.inp
 node bin/pipework.js compare examples/cantilever.json verification/cantilever-reference.json
 ```
 
-The comparison command accepts independently prepared reference numbers, reports the actual error and tolerance for each row, and exits with status 2 on a numerical mismatch. [Reference-file format and units](docs/reference-comparison.md). Running `EPANET_BIN=/path/to/runepanet npm test` adds the live upstream EPANET check to the normal regression suite. The PSI comparison and optional Playwright browser tests are in [verification](verification).
+The comparison command accepts independently prepared reference numbers, reports the actual error and tolerance for each row, and exits with status 2 on a numerical mismatch. [Reference-file format and units](docs/reference-comparison.md). Running `EPANET_BIN=/path/to/runepanet npm test` adds the live upstream EPANET check to the normal regression suite. The PSI comparison, the independent numpy frame oracle used by `test/differential.test.js`, and optional Playwright browser tests are in [verification](verification).
 
 To rebuild the offline distribution after changing the UI or the solver, run `npm ci` followed by `npm run portable`. Check that it matches the current source with `node bin/portable.js --check`.
 
