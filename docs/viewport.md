@@ -1,0 +1,7 @@
+# Reading the model view
+
+Select a node or member to review its results. In the 3D view, drag to orbit and Shift-drag to pan. In Plan and Front, drag to pan. The wheel and the + and − buttons zoom. Fit centers the current projection. When the model has keyboard focus, use the arrow keys to orbit or pan, Shift and arrows to pan, F to fit, and Home to restore the initial camera.
+
+Solid pipes show the input centerlines and relative diameters. Color represents each member’s peak nominal bending stress in Structural and absolute flow in Hydraulics. Hydraulic arrows show flow direction. The triangle marks a restraint, a hatched base indicates a fixed node, and a zigzag identifies an elastic support. Inspect the node for its restrained directions and spring stiffness.
+
+**Deformed** overlays a dashed centerline for the selected structural case. The printed magnification multiplies displacement only. The curve uses linear axial displacement and cubic Hermite transverse interpolation between the calculated nodal translations and rotations. Its magnification is uniform across the model and is recomputed for each case. Use the numerical results for actual nodal values. A distributed load can deflect the interior of a member whose end translations and rotations are zero. This nodal interpolation omits that interior response. The overlay is available when the solution produces a nonzero interpolated centerline displacement.

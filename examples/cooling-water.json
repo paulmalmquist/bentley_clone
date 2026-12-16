@@ -1,0 +1,234 @@
+{
+  "schemaVersion": 1,
+  "name": "Cooling water header",
+  "nodes": [
+    {
+      "id": "N01",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "restraints": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "id": "N02",
+      "x": 3,
+      "y": 0,
+      "z": 0,
+      "restraints": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "N03",
+      "x": 3,
+      "y": 0,
+      "z": 1.4,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "N04",
+      "x": 5.4,
+      "y": 0,
+      "z": 1.4,
+      "restraints": [
+        false,
+        false,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "N05",
+      "x": 5.4,
+      "y": 1.6,
+      "z": 1.4,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "N06",
+      "x": 8.1,
+      "y": 0,
+      "z": 1.4,
+      "restraints": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "id": "N07",
+      "x": 8.1,
+      "y": -1.8,
+      "z": 1.4,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "HEADER",
+      "outerDiameter": 0.1143,
+      "wallThickness": 0.00602,
+      "youngModulus": 200000000000.0,
+      "poissonRatio": 0.3,
+      "density": 7850,
+      "thermalExpansion": 1.2e-05
+    },
+    {
+      "id": "BRANCH",
+      "outerDiameter": 0.0603,
+      "wallThickness": 0.00391,
+      "youngModulus": 200000000000.0,
+      "poissonRatio": 0.3,
+      "density": 7850,
+      "thermalExpansion": 1.2e-05
+    }
+  ],
+  "members": [
+    {
+      "id": "P01",
+      "from": "N01",
+      "to": "N02",
+      "section": "HEADER"
+    },
+    {
+      "id": "P02",
+      "from": "N02",
+      "to": "N03",
+      "section": "HEADER"
+    },
+    {
+      "id": "P03",
+      "from": "N03",
+      "to": "N04",
+      "section": "HEADER"
+    },
+    {
+      "id": "P04",
+      "from": "N04",
+      "to": "N05",
+      "section": "BRANCH"
+    },
+    {
+      "id": "P05",
+      "from": "N04",
+      "to": "N06",
+      "section": "HEADER"
+    },
+    {
+      "id": "P06",
+      "from": "N06",
+      "to": "N07",
+      "section": "BRANCH"
+    }
+  ],
+  "cases": [
+    {
+      "id": "DRY",
+      "name": "Dry weight",
+      "gravity": [
+        0,
+        0,
+        -9.80665
+      ],
+      "fluidDensity": 0,
+      "deltaTemperature": 0,
+      "pressure": 0,
+      "nodalLoads": []
+    },
+    {
+      "id": "FILLED",
+      "name": "Filled weight",
+      "gravity": [
+        0,
+        0,
+        -9.80665
+      ],
+      "fluidDensity": 998,
+      "deltaTemperature": 0,
+      "pressure": 0,
+      "nodalLoads": []
+    },
+    {
+      "id": "OPERATING",
+      "name": "Warm operation",
+      "gravity": [
+        0,
+        0,
+        -9.80665
+      ],
+      "fluidDensity": 998,
+      "deltaTemperature": 25,
+      "pressure": 450000,
+      "nodalLoads": []
+    }
+  ],
+  "hydraulics": {
+    "sourceNode": "N01",
+    "sourcePressure": 450000,
+    "density": 998,
+    "dynamicViscosity": 0.001002,
+    "roughness": 4.5e-05,
+    "demands": [
+      {
+        "node": "N05",
+        "flow": 0.0015
+      },
+      {
+        "node": "N07",
+        "flow": 0.002
+      }
+    ],
+    "minorLosses": [
+      {
+        "member": "P02",
+        "k": 0.6
+      },
+      {
+        "member": "P04",
+        "k": 1.3
+      },
+      {
+        "member": "P06",
+        "k": 0.9
+      }
+    ]
+  }
+}

@@ -1,0 +1,555 @@
+import {validateModel} from '../core/model.js';
+import {solveFrame} from '../core/frame.js';
+import {solveHydraulics} from '../core/hydraulics.js';
+import {makeEpanetInput} from '../core/epanet.js';
+import {makeReport} from '../core/report.js';
+import {renderViewport} from './viewport.js';
+import {openModelEditor} from './editor.js';
+
+const el = id => document.getElementById(id);
+const storageKey = 'pipework.workspace.v1';
+const state = {
+  model: null, caseId: null, mode: 'structural', view: 'iso', kind: 'node', selected: null,
+  structural: null, hydraulic: null, structuralError: '', hydraulicError: ''
+};
+let openRequest = 0;
+
+function element(tag, className, content) {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (content !== undefined) item.textContent = content;
+  return item;
+}
+
+function showNotice(message = '') {
+  el('notice').textContent = message;
+  el('notice').hidden = !message;
+}
+
+function formatted(value, digits = 3) {
+  if (!Number.isFinite(value)) return '—';
+  const magnitude = Math.abs(value);
+  if (magnitude && (magnitude < 0.0001 || magnitude >= 1e7)) return value.toExponential(2);
+  return value.toLocaleString('en-US', {maximumSignificantDigits: digits, useGrouping: true});
+}
+
+const norm = vector => Math.hypot(...vector);
+const dofLabels = ['X','Y','Z','Rx','Ry','Rz'];
+const hasSprings = node => node.springs?.some(k => k > 0) ?? false;
+const isSupported = node => node.restraints.some(Boolean) || hasSprings(node);
+
+function supportLabel(node) {
+  if (node.restraints.every(Boolean)) return 'Fixed anchor';
+  if (hasSprings(node)) return node.restraints.some(Boolean) ? 'Restraint and spring support' : 'Spring support';
+  return node.restraints.some(Boolean) ? 'Restrained node' : 'Free node';
+}
+const currentCase = () => state.model.cases.find(c => c.id === state.caseId);
+const results = () => state.mode === 'structural' ? state.structural : state.hydraulic;
+
+function extreme(rows, measure, min = false) {
+  if (!rows?.length) return null;
+  return rows.reduce((best, row) => {
+    const better = min ? measure(row) < measure(best) : measure(row) > measure(best);
+    return better ? row : best;
+  });
+}
+
+function saveWorkspace() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      model: state.model, caseId: state.caseId, mode: state.mode, view: state.view
+    }));
+    el('save-state').textContent = 'Saved in this browser';
+    el('save-state').classList.remove('warn');
+  } catch {
+    el('save-state').textContent = 'Browser save unavailable';
+    el('save-state').classList.add('warn');
+    showNotice('This browser could not save the workspace. Export JSON to keep your model.');
+  }
+}
+
+function runStructure() {
+  state.structural = null;
+  state.structuralError = '';
+  try { state.structural = solveFrame(state.model, state.caseId); }
+  catch (error) { state.structuralError = error.message; }
+}
+
+function runHydraulics() {
+  state.hydraulic = null;
+  state.hydraulicError = '';
+  if (!state.model.hydraulics) {
+    state.hydraulicError = 'This model has no hydraulic boundary conditions. Add a source and outlet demands in Edit model to calculate flow and pressure.';
+    return;
+  }
+  try { state.hydraulic = solveHydraulics(state.model); }
+  catch (error) { state.hydraulicError = error.message; }
+}
+
+function defaultSelection() {
+  const row = state.mode === 'structural'
+    ? extreme(state.structural?.nodes, n => norm(n.translation))
+    : extreme(state.hydraulic?.nodes, n => n.pressure, true);
+  return {type: 'node', id: row?.id ?? state.model.nodes[0].id};
+}
+
+function setModel(model, options = {}) {
+  validateModel(model);
+  const existing = state.selected;
+  state.model = model;
+  state.caseId = model.cases.find(c => c.id === options.caseId)?.id ?? model.cases[0].id;
+  state.mode = options.mode === 'hydraulic' ? 'hydraulic' : 'structural';
+  state.view = ['iso', 'plan', 'front'].includes(options.view) ? options.view : 'iso';
+  runStructure();
+  runHydraulics();
+  const selectedItems = existing?.type === 'member' ? model.members : model.nodes;
+  state.selected = options.preserve && selectedItems.some(item => item.id === existing?.id)
+    ? existing : defaultSelection();
+  state.kind = state.selected.type;
+  showNotice();
+  saveWorkspace();
+  render();
+}
+
+async function loadExample(name, startupNotice) {
+  const request = ++openRequest;
+  try {
+    let model;
+    const bundled = document.getElementById('bundled-examples');
+    if (bundled) {
+      model = JSON.parse(bundled.textContent)[name];
+      if (!model) throw new Error('The bundled example was not found.');
+    } else {
+      const response = await fetch('./examples/' + name + '.json');
+      if (!response.ok) throw new Error('Could not load the example (' + response.status + ').');
+      model = await response.json();
+    }
+    if (request !== openRequest) return;
+    setModel(model);
+    if (startupNotice) showNotice(startupNotice);
+  } catch (error) {
+    if (request !== openRequest) return;
+    showNotice('Example could not be opened. ' + error.message + ' You can also import a model from JSON.');
+    if (!state.model) el('model-name').textContent = 'Open a piping model';
+  }
+}
+
+function activateCase(id) {
+  if (id === state.caseId && state.mode === 'structural') return;
+  state.caseId = id;
+  state.mode = 'structural';
+  runStructure();
+  saveWorkspace();
+  render();
+  [...el('case-list').children].find(item => item.dataset.caseId === id)?.focus({preventScroll:true});
+}
+
+function renderCases() {
+  const list = el('case-list');
+  list.replaceChildren();
+  for (const c of state.model.cases) {
+    const button = element('button', 'case-item', c.name);
+    button.type = 'button';
+    button.dataset.caseId = c.id;
+    button.setAttribute('aria-pressed', String(c.id === state.caseId && state.mode === 'structural'));
+    button.addEventListener('click', () => activateCase(c.id));
+    list.append(button);
+  }
+}
+
+function definitionList(pairs, className = '') {
+  const list = element('dl', className);
+  for (const [name, value] of pairs) {
+    const row = element('div');
+    row.append(element('dt', '', name), element('dd', '', value));
+    list.append(row);
+  }
+  return list;
+}
+
+function renderInventory() {
+  const m = state.model;
+  const pairs = [
+    ['Nodes', m.nodes.length], ['Pipe members', m.members.length],
+    ['Supported nodes', m.nodes.filter(isSupported).length],
+    ['Sections', m.sections.length]
+  ];
+  el('inventory').replaceChildren(...definitionList(pairs).children);
+  const c = currentCase();
+  const h = m.hydraulics;
+  const hydraulic = state.mode === 'hydraulic';
+  const boundary = !h ? [['Boundary conditions','None']] : [
+    ['Source node',h.sourceNode],['Source pressure',formatted(h.sourcePressure/1000) + ' kPa(g)'],
+    ['Density',formatted(h.density,5) + ' kg/m³']
+  ];
+  const loads = [
+    ['Contents density', formatted(c.fluidDensity,5) + ' kg/m³'],
+    ['Temperature change', formatted(c.deltaTemperature) + ' K'],
+    ['Wall pressure', formatted(c.pressure/1000) + ' kPa'],
+    ['Nodal loads', c.nodalLoads.length],
+    ...(c.supportMotions?.length ? [['Support movements',c.supportMotions.length]] : [])
+  ];
+  el('inputs-title').textContent = hydraulic ? 'Hydraulic inputs' : 'Case inputs';
+  el('case-inputs').replaceChildren(...definitionList(hydraulic ? boundary : loads).children);
+}
+
+function metric(label, row, measure, unit, note) {
+  const card = element(row ? 'button' : 'div', 'metric');
+  if (row) {
+    card.type = 'button';
+    card.title = 'Inspect ' + note.toLowerCase() + ' ' + row.id;
+    card.addEventListener('click', () => setSelection({type:note.toLowerCase(), id:row.id}));
+  }
+  const reading = element('div', 'metric-reading');
+  reading.append(element('span', 'metric-value', row ? formatted(measure(row), 4) : '—'),
+    element('span', 'metric-unit', unit));
+  card.append(element('div', 'metric-label', label), reading,
+    element('div', 'metric-detail', row ? note + ' ' + row.id : 'No result'));
+  return card;
+}
+
+function renderMetrics() {
+  const r = results();
+  let cards;
+  if (state.mode === 'structural') {
+    const displacement = n => norm(n.translation) * 1e3;
+    const bending = m => m.maxBendingStress / 1e6;
+    const reaction = n => norm(n.reactionForce) / 1e3;
+    const supported = new Set(state.model.nodes.filter(isSupported).map(n => n.id));
+    cards = [
+      metric('Peak node displacement', extreme(r?.nodes, displacement), displacement, 'mm', 'Node'),
+      metric('Peak nominal bending stress', extreme(r?.members, bending), bending, 'MPa', 'Member'),
+      metric('Peak support reaction', extreme(r?.nodes.filter(n => supported.has(n.id)), reaction), reaction, 'kN', 'Node')
+    ];
+  } else {
+    const loss = m => Math.abs(m.headLoss);
+    const velocity = m => Math.abs(m.velocity);
+    cards = [
+      metric('Lowest gauge pressure', extreme(r?.nodes, n => n.pressure, true), n => n.pressure / 1e3, 'kPa(g)', 'Node'),
+      metric('Peak pipe speed', extreme(r?.members, velocity), velocity, 'm/s', 'Member'),
+      metric('Largest member loss', extreme(r?.members, loss), loss, 'm', 'Member')
+    ];
+  }
+  el('metrics').replaceChildren(...cards);
+}
+
+function setSelection(selection) {
+  if (!selection || !['node','member'].includes(selection.type)) return;
+  const rows = selection.type === 'member' ? state.model.members : state.model.nodes;
+  if (!rows.some(x => x.id === selection.id)) return;
+  state.selected = selection;
+  state.kind = selection.type;
+  renderSelection();
+  const table = el('results-table');
+  const selectedRow = table.querySelector('tr.is-selected');
+  const scroll = table.parentElement;
+  if (selectedRow) {
+    const offset = selectedRow.offsetTop - table.offsetTop;
+    if (offset < scroll.scrollTop || offset + selectedRow.offsetHeight > scroll.scrollTop + scroll.clientHeight) {
+      scroll.scrollTop = Math.max(0, offset - (table.tHead?.offsetHeight || 0));
+    }
+  }
+}
+
+function inspectGroup(label, pairs) {
+  const group = element('section','inspect-group');
+  group.append(element('h4','',label), definitionList(pairs));
+  return group;
+}
+
+function renderInspector() {
+  const {id,type} = state.selected;
+  const node = type === 'node';
+  const modelRow = (node ? state.model.nodes : state.model.members).find(item => item.id === id);
+  const analysis = node ? results()?.nodes : results()?.members;
+  const row = analysis?.find(item => item.id === id);
+  const axes = ['X','Y','Z'];
+  const head = element('div','inspector-head');
+  const info = node ? supportLabel(modelRow) : modelRow.from + ' → ' + modelRow.to;
+  head.append(element('div','inspector-kind ' + type, node ? 'Node' : 'Member'),
+    element('h3','',id), element('div','inspector-subtitle',info));
+  const groups = [head];
+  if (node) {
+    if (row && state.mode === 'structural') {
+      groups.push(inspectGroup('Displacement · mm', axes.map((a,i) => [a,formatted(row.translation[i]*1e3,5)])));
+      if (isSupported(modelRow)) {
+        groups.push(inspectGroup('Support reaction · kN', axes.map((a,i) => [a,formatted(row.reactionForce[i]/1e3,5)])));
+      }
+    } else if (row) {
+      groups.push(inspectGroup('Hydraulic result', [
+        ['Pressure', formatted(row.pressure/1e3,5) + ' kPa(g)'],
+        ['Elevation', formatted(row.elevation) + ' m'],
+        ['Hydraulic head',formatted(row.hydraulicHead,5) + ' m'], ['Demand',formatted(row.demand*1e3,5) + ' L/s']
+      ]));
+    }
+    const locked = dofLabels.filter((_,i) => modelRow.restraints[i]).join(', ');
+    groups.push(inspectGroup('Geometry', [
+      ['XYZ · m', [modelRow.x,modelRow.y,modelRow.z].map(x => formatted(x,4)).join(', ')],
+      ['Restrained DOFs', locked || 'None']
+    ]));
+    if (hasSprings(modelRow)) {
+      const springs = modelRow.springs.flatMap((k,i) => k > 0 ?
+        [[dofLabels[i],formatted(k,6) + (i < 3 ? ' N/m' : ' N·m/rad')]] : []);
+      groups.push(inspectGroup('Ground spring stiffness',springs));
+    }
+    const motion = state.mode === 'structural' && currentCase().supportMotions?.find(m => m.node === id);
+    if (motion) {
+      const prescribed = [...motion.translation,...motion.rotation].flatMap((value,i) =>
+        modelRow.restraints[i] ? [[dofLabels[i],formatted(value*1000,6) + (i < 3 ? ' mm' : ' mrad')]] : []);
+      groups.push(inspectGroup('Prescribed support motion',prescribed));
+    }
+  } else {
+    if (row && state.mode === 'structural') {
+      groups.push(inspectGroup('Nominal stress · MPa', [
+        ['Peak bending', formatted(row.maxBendingStress/1e6,5)], ['Hoop', formatted(row.hoopStress/1e6,5)],
+        ['Axial at ' + modelRow.from,formatted(row.axialStressFrom/1e6,5)],
+        ['Axial at ' + modelRow.to,formatted(row.axialStressTo/1e6,5)],
+        ['Peak torsional shear',formatted(row.maxTorsionalShear/1e6,5)]
+      ]));
+    } else if (row) {
+      groups.push(inspectGroup('Hydraulic result', [
+        ['Flow',formatted(row.flow*1e3,5) + ' L/s'], ['Velocity',formatted(row.velocity,5)+' m/s'],
+        ['Reynolds number',formatted(row.reynolds,5)], ['Darcy factor',formatted(row.frictionFactor,5)],
+        ['Head loss', formatted(row.headLoss,5)+' m'], ['Regime', row.regime]
+      ]));
+    }
+    if (row && state.mode === 'structural') {
+      groups.push(inspectGroup('Peak bending location', [
+        ['From ' + modelRow.from,formatted(row.maxBendingStation * row.length,5) + ' m'],
+        ['Member length',formatted(row.length,5) + ' m']
+      ]));
+    }
+    const section = state.model.sections.find(s => s.id === modelRow.section);
+    groups.push(inspectGroup('Pipe section', [
+      ['Section', modelRow.section], ['Outside diameter', formatted(section.outerDiameter*1e3,5) + ' mm'],
+      ['Wall thickness', formatted(section.wallThickness*1e3,5) + ' mm']
+    ]));
+  }
+  if (row && state.mode === 'structural') {
+    const extra = element('details','inspect-extra');
+    extra.append(element('summary','',node ? 'Rotations and moments' : 'Local end actions'));
+    if (node) {
+      extra.append(inspectGroup('Rotation · mrad',axes.map((a,i) => [a,formatted(row.rotation[i]*1e3,5)])));
+      if (isSupported(modelRow)) {
+        extra.append(inspectGroup('Support moment · N·m',axes.map((a,i) => [a,formatted(row.reactionMoment[i],5)])));
+      }
+    } else {
+      for (const [i, end] of [modelRow.from, modelRow.to].entries()) {
+        const offset = i * 6;
+        const pairs = ['Fx · N','Fy · N','Fz · N','Mx · N·m','My · N·m','Mz · N·m']
+          .map((label,j) => [label,formatted(row.localEndForces[offset+j],5)]);
+        extra.append(inspectGroup('At ' + end, pairs));
+      }
+    }
+    groups.push(extra);
+  }
+  el('inspector').replaceChildren(...groups);
+}
+
+function tableDefinition() {
+  if (state.mode === 'hydraulic') {
+    return state.kind === 'node'
+      ? [['Pressure · kPa(g)', n => n.pressure/1e3],['Elevation · m', n => n.elevation]]
+      : [['Flow · L/s', m => m.flow*1e3],['Velocity · m/s', m => m.velocity],
+         ['Reynolds no.', m => m.reynolds],['Darcy factor', m => m.frictionFactor],['Head loss · m', m => m.headLoss]];
+  }
+  if (state.kind === 'member') {
+    return [['Peak bending · MPa', m => m.maxBendingStress/1e6],
+      ['Peak |axial| · MPa', m => m.maxAxialStress/1e6],['Torsional shear · MPa', m => m.maxTorsionalShear/1e6],
+      ['Hoop · MPa', m => m.hoopStress/1e6],['Length · m', m => m.length]];
+  }
+  return [['Resultant · mm', n => norm(n.translation)*1e3], ...['X','Y','Z'].map((axis,i) =>
+    ['U' + axis.toLowerCase() + ' · mm', n => n.translation[i]*1e3]),
+    ['Reaction · kN', n => norm(n.reactionForce)/1e3]];
+}
+
+function renderTable() {
+  const table = el('results-table');
+  const columns = tableDefinition();
+  const result = results();
+  const member = state.kind === 'member';
+  const rows = (member ? result?.members : result?.nodes) ?? [];
+  const head = element('thead');
+  const headerRow = element('tr');
+  for (const title of [member ? 'Member' : 'Node', ...columns.map(([name]) => name)]) {
+    const cell = element('th','',title);
+    cell.scope = 'col';
+    headerRow.append(cell);
+  }
+  head.append(headerRow);
+  const body = element('tbody');
+  for (const row of rows) {
+    const item = element('tr', state.selected.type === state.kind && state.selected.id === row.id ? 'is-selected' : '');
+    const first = element('td');
+    const button = element('button', 'row-select', row.id);
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Inspect ' + state.kind + ' ' + row.id);
+    button.setAttribute('aria-pressed', String(item.classList.contains('is-selected')));
+    first.append(button);
+    item.append(first, ...columns.map(([, fn]) => element('td','',formatted(fn(row),5))));
+    item.addEventListener('click', event => {
+      const keyboard = event.detail === 0;
+      setSelection({type: state.kind,id: row.id});
+      if (keyboard) table.querySelector('tr.is-selected button')?.focus({preventScroll:true});
+    });
+    body.append(item);
+  }
+  if (!rows.length) {
+    const empty = element('td','empty','No solved results for this analysis.');
+    empty.colSpan = columns.length + 1;
+    const tr = element('tr');
+    tr.append(empty);
+    body.append(tr);
+  }
+  table.replaceChildren(head,body);
+  el('results-detail').textContent = state.mode === 'structural' ? currentCase().name : 'Steady flow';
+}
+
+function setPressed(selector, property, value) {
+  for (const item of document.querySelectorAll(selector)) {
+    item.setAttribute('aria-pressed', String(item.dataset[property] === value));
+  }
+}
+
+function renderSelection() {
+  const {model,structural,hydraulic,mode,view,selected} = state;
+  renderViewport(el('viewport'),{model,structural,hydraulic,mode,view,selected,onSelect:setSelection});
+  renderInspector();
+  setPressed('[data-kind]', 'kind', state.kind);
+  renderTable();
+}
+
+function render() {
+  el('model-name').textContent = state.model.name;
+  document.title = state.model.name + ' · Pipework';
+  renderCases();
+  renderInventory();
+  setPressed('[data-mode]', 'mode', state.mode);
+  setPressed('[data-view]', 'view', state.view);
+  renderMetrics();
+  el('model-method').textContent = state.mode === 'structural'
+    ? 'Straight members · rigid joints · nominal stresses' : 'Steady liquid · single-source tree';
+  const balanceFailed = state.structural?.equilibrium?.withinTolerance === false;
+  const equilibriumWarning = balanceFailed ? 'Global force or moment balance exceeds numerical tolerance. Review the residuals in the calculation report.' : '';
+  const message = state.mode === 'structural' ? (state.structuralError || equilibriumWarning) : state.hydraulicError;
+  el('analysis-status').textContent = message;
+  el('analysis-status').hidden = !message;
+  const warnings = state.mode === 'hydraulic' ? state.hydraulic?.warnings ?? [] : [];
+  const details = el('hydraulic-warnings');
+  details.hidden = !warnings.length;
+  details.querySelector('summary').textContent = warnings.length + (warnings.length === 1 ? ' hydraulic advisory' : ' hydraulic advisories');
+  details.querySelector('ul').replaceChildren(...warnings.map(w => element('li','',w)));
+  el('export-epanet').hidden = state.mode !== 'hydraulic';
+  el('export-epanet').disabled = !state.hydraulic;
+  renderSelection();
+  el('edit-model').disabled = false;
+  el('export-model').disabled = false;
+  el('export-report').disabled = !state.structural && !state.hydraulic;
+}
+
+function download(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text],{type}));
+  const link = element('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+
+function filename() {
+  return state.model.name.normalize('NFKD').replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').toLowerCase() || 'pipework-model';
+}
+
+el('example').addEventListener('change', event => {
+  const selected = event.target.value;
+  event.target.value = '';
+  if (selected) loadExample(selected);
+});
+
+el('import-model').addEventListener('click',() => el('file-input').click());
+el('file-input').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const request = ++openRequest;
+  try {
+    if (file.size > 4 * 1024 * 1024) throw new Error('The file exceeds 4 MiB.');
+    const model = JSON.parse(await file.text());
+    if (request !== openRequest) return;
+    setModel(model);
+  } catch (error) {
+    if (request === openRequest) showNotice('Import failed. ' + error.message);
+  }
+});
+
+el('edit-model').addEventListener('click', () => {
+  if (!state.model) return;
+  openModelEditor(state.model, model => {
+    ++openRequest;
+    setModel(model, {caseId:state.caseId,mode:state.mode,view:state.view,preserve:true});
+  });
+});
+
+el('export-model').addEventListener('click', () => {
+  download(JSON.stringify(state.model,null,2) + '\n', 'application/json', filename() + '.json');
+});
+el('export-epanet').addEventListener('click', () => {
+  try {
+    const inp = makeEpanetInput(state.model);
+    download(inp,'text/plain;charset=utf-8',filename() + '.inp');
+  } catch (error) { showNotice('EPANET export failed. ' + error.message); }
+});
+el('export-report').addEventListener('click', () => {
+  try {
+    const report = makeReport(state.model,state.caseId,state.structural,state.hydraulic, {
+      structural:state.structuralError, hydraulic:state.hydraulicError
+    });
+    download(report, 'text/html;charset=utf-8', filename() + '-report.html');
+  } catch (error) { showNotice('Report export failed. ' + error.message); }
+});
+
+for (const button of document.querySelectorAll('[data-mode]')) {
+  button.addEventListener('click', () => {
+    if (!state.model || state.mode === button.dataset.mode) return;
+    state.mode = button.dataset.mode;
+    saveWorkspace();
+    render();
+  });
+}
+
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => {
+    if (!state.model) return;
+    state.view = button.dataset.view;
+    setPressed('[data-view]', 'view', state.view);
+    saveWorkspace();
+    renderSelection();
+  });
+}
+
+for (const button of document.querySelectorAll('[data-kind]')) {
+  button.addEventListener('click', () => {
+    if (!state.model) return;
+    const type = button.dataset.kind;
+    const options = type === 'node' ? state.model.nodes : state.model.members;
+    setSelection(state.selected?.type === type ? state.selected : {type, id: options[0].id});
+  });
+}
+
+async function start() {
+  let startupNotice;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) {
+      const entry = JSON.parse(saved);
+      setModel(entry.model,entry);
+      return;
+    }
+  } catch (error) {
+    startupNotice = 'Could not restore the previous workspace. ' + error.message;
+  }
+  await loadExample('cooling-water', startupNotice);
+}
+start();

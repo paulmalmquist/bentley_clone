@@ -1,0 +1,9 @@
+{
+  "source": "Euler-Bernoulli cantilever under a 1 kN downward tip force. See docs/structural-benchmarks.md. Reactions act on the pipe.",
+  "checks": [
+    {"case":"TIP","id":"B","quantity":"uz_m","expected":-0.00789835522565,"absoluteTolerance":1e-11,"relativeTolerance":1e-8},
+    {"case":"TIP","id":"A","quantity":"fz_N","expected":1000,"absoluteTolerance":1e-7,"relativeTolerance":1e-8},
+    {"case":"TIP","id":"A","quantity":"my_Nm","expected":-2000,"absoluteTolerance":1e-7,"relativeTolerance":1e-8},
+    {"case":"TIP","id":"AB","quantity":"bending_Pa","expected":59237664.1924,"absoluteTolerance":0.01,"relativeTolerance":1e-8}
+  ]
+}

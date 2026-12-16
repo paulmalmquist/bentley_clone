@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173c41">
+  <meta name="description" content="Local structural and hydraulic analysis for straight pipe networks.">
+  <title>Pipework · Analysis workspace</title>
+  <link rel="stylesheet" href="./ui/style.css">
+  <link rel="stylesheet" href="./ui/editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#model-name" aria-label="Pipework home">
+      <svg aria-hidden="true" viewBox="0 0 34 34" width="34" height="34"><rect x="0" y="0" width="34" height="34" rx="9" fill="#173e41"/><path d="M7 22h6v-9h8v-4h6M7 26h10v-9h8v-4h2" fill="none" stroke="#86efcc" stroke-width="2.6" stroke-linejoin="round"/></svg>
+      Pipework
+    </a>
+    <div class="brand-context">Analysis workspace</div>
+    <div class="file-actions">
+      <span class="save-state" id="save-state">Local workspace</span>
+      <button id="import-model" class="button small" type="button">Import JSON</button>
+      <button id="export-model" class="button small" type="button" disabled>Export JSON</button>
+      <input hidden id="file-input" type="file" accept="application/json,.json">
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Analysis inputs">
+      <div class="section-label">Workspace</div>
+      <label class="side-label" for="example">Model library</label>
+      <select id="example" aria-label="Load example model">
+        <option value="">Open example…</option>
+        <option value="cooling-water">Cooling water header</option>
+        <option value="cantilever">Cantilever benchmark</option>
+        <option value="support-movement">Support movement benchmark</option>
+      </select>
+      <div class="side-section">
+        <h2 class="section-label">Structural load cases</h2>
+        <div id="case-list" class="case-list"></div>
+      </div>
+      <div class="side-section">
+        <h2 class="section-label">Model inventory</h2>
+        <dl id="inventory" class="side-inventory"></dl>
+      </div>
+      <div class="side-section case-inputs"><h2 class="section-label" id="inputs-title">Case inputs</h2><dl id="case-inputs" class="side-inventory"></dl></div>
+      <div class="side-foot"><span class="axis-icon" aria-hidden="true">↗</span><span>SI units<span class="dim">Global Z up</span></span></div>
+    </aside>
+    <main>
+      <div id="notice" role="status" class="notice" hidden></div>
+      <div class="page-heading">
+        <div class="heading-text"><div class="section-label">Piping model</div><h1 id="model-name">Opening workspace…</h1></div>
+        <div class="heading-actions">
+          <button id="edit-model" class="button" type="button" disabled>Edit model</button>
+          <button id="export-epanet" class="button" type="button" hidden>Export EPANET (.inp)</button>
+          <button id="export-report" class="button primary" type="button" disabled>Export report</button>
+        </div>
+      </div>
+      <div class="mode-strip" role="group" aria-label="Analysis discipline">
+        <button data-mode="structural" aria-pressed="true" type="button">Structural</button>
+        <button data-mode="hydraulic" aria-pressed="false" type="button">Hydraulics</button>
+      </div>
+      <div id="analysis-status" class="analysis-status" role="status" hidden></div>
+      <details id="hydraulic-warnings" class="analysis-status" hidden><summary></summary><ul></ul></details>
+      <div class="metrics" id="metrics" aria-label="Analysis summary"></div>
+      <section class="model-panel">
+        <div class="panel-heading"><div class="title-with-note"><h2>Model view</h2><span id="model-method" class="subtle"></span></div>
+          <div class="segmented" id="view-controls" role="group" aria-label="Model projection">
+            <button type="button" data-view="iso" aria-pressed="true">Iso</button>
+            <button type="button" data-view="plan" aria-pressed="false">Plan</button>
+            <button type="button" data-view="front" aria-pressed="false">Front</button>
+          </div>
+        </div>
+        <div class="model-body">
+          <div id="viewport" class="viewport" aria-label="Interactive piping model"></div>
+          <aside class="inspector" id="inspector" aria-label="Selection inspector"></aside>
+        </div>
+      </section>
+      <section class="results-panel">
+        <div class="panel-heading">
+          <div class="title-with-note"><h2>Results</h2><span id="results-detail" class="subtle"></span></div>
+          <div role="group" aria-label="Result locations" id="table-controls" class="segmented">
+            <button data-kind="node" aria-pressed="true" type="button">Nodes</button>
+            <button data-kind="member" aria-pressed="false" type="button">Members</button>
+          </div>
+        </div>
+        <div class="table-scroll" tabindex="0" aria-label="Analysis results"><table id="results-table"></table></div>
+      </section>
+      <footer><span>Linear frame · Steady liquid flow</span><span>Engineering evaluation only</span></footer>
+    </main>
+  </div>
+  <script type="module" src="./ui/app.js"></script>
+</body>
+</html>

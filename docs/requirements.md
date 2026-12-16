@@ -1,0 +1,30 @@
+# What the fluids team can evaluate
+
+## Product target
+
+The named Bentley product is **AutoPIPE**, a structural piping analysis application. Its shared input and result grids link geometry, loads, supports, responses and formal piping-code results. Bentley also sells **OpenFlows Water**, including hydraulic network analysis and transient products. AutoPIPE's own transient utility generates loads for a selected main line under simplifying assumptions. These product boundaries matter when an engineer asks for “pressure” — supplied differential wall pressure, solved network gauge pressure, and a transient pressure history answer different questions. The team's installed edition, governing code and required Bentley exchange format have yet to be established. [AutoPIPE](https://www.bentley.com/en/products/autopipe/) · [OpenFlows Water](https://www.bentley.com/en/products/openflows-water/) · [AutoPIPE fluid-transient scope](https://docs.bentley.com/LiveContent/web/AutoPIPE-v2026.0.1/Help/en/Topics/Analysis/anal_fluid_transient_analysis.html)
+
+## Workflow and acceptance
+
+| Engineer's task | Delivered in Pipework 0.1 | Evidence / remaining requirement |
+|---|---|---|
+| Describe the cold model | Z-up centerlines, connected circular sections, material properties, global restraint components, bilateral ground springs, form and JSON editors | Model validation identifies missing or misspelled inputs, invalid bores and dangling references. Local JSON round trip. |
+| Define how a line operates | Named static cases with body acceleration, fluid contents, uniform temperature change, differential wall pressure, point forces, couples and prescribed anchor motion | Dry, filled and warm cases on one geometry. Each case has explicit numerical inputs. Temperature uses a stress-free reference via ΔT. |
+| Identify where the load goes | 3D linear frame, point displacements and rotations, signed restraint reactions and end actions, axial, bending, torsional and hoop stresses | Analytical checks exercise three axes, restraint conditions, thermal strain and interior bending peaks. PSI independently checks one straight span. |
+| Determine available water pressure | Single steady incompressible full-pipe tree, specified source pressure, junction withdrawals, elevation, wall roughness and local loss coefficients | Branch conservation and signed flow. EPANET run on the same header. Loops, pumps and alternative boundary types require a different network solver. |
+| Review a critical value | Linked model, cases, metrics, result rows and selected-location inspector | Selecting a governing result identifies its location. Changing inputs recalculates the current model. Invalid solves withhold affected outputs. |
+| Repeat or independently audit a run | Versioned model JSON, local calculation report, CLI batch and tolerance checker, hydraulic INP export | Reports carry full-precision SI inputs and results. CLI results identify the input file by SHA-256. Compare to a separately prepared target with explicit units and signs. |
+
+[Bentley input grids](https://docs.bentley.com/LiveContent/web/AutoPIPE-v2026/Help/en/Topics/Ribbon/grids/grids_overview.html) · [Bentley result grids](https://docs.bentley.com/LiveContent/web/AutoPIPE-v2026.0.2/Help/en/Topics/Ribbon/grids/resgrid_overview.html) · [Analysis method](https://docs.bentley.com/LiveContent/web/AutoPIPE-v2026/Help/en/Topics/Analysis/anal_main_analysis_considerations.html)
+
+## Gaps in order of consequence
+
+| Priority | Difference from a production stress-analysis workflow | Acceptance evidence |
+|---|---|---|
+| 1 · Reference case | The team has yet to compare results with its installed AutoPIPE edition | Use one authorized line and reference export in the team's own environment. Record units, axis conventions, true support conditions, component geometry, case, software build and mesh. Agree tolerances before running the comparison. |
+| 2 · Fittings and supports | Rigid straight-member intersections approximate junctions. Radius-dependent bends, flexibility and stress intensification at tees, one-way restraints, support gaps, and friction require explicit models. The current release includes linear springs and prescribed motion on fixed axes. | Compare a single bend, tee, friction and lift-off case independently; then repeat on a line where those assumptions change the engineering decision. |
+| 3 · Design codes and load combinations | The tool reports nominal physical stresses. Edition-specific allowables, stress ranges, fatigue, load combinations and design-code acceptance require their own implementations and verification. | Choose the applicable edition with the responsible engineer, obtain appropriate reference materials, reproduce hand calculations and authorized reference reports by stress category. |
+| 4 · Pressure and dynamics | Pressure thrust, pressure elongation, nozzle/flange limits, modal response, transient loading and fluid/structure coupling remain open. | Add each capability against an independently specified benchmark and document when an engineer may apply it. |
+| 5 · File exchange and scale | JSON and hydraulic INP export are supported. Bentley model round-trip, piping component files, temperature-dependent material libraries, large sparse models and enterprise change history remain open. | Inventory actual source and review files. Demonstrate a loss report and round trip with the chosen format before widening coverage. |
+
+Bentley's Standard, Advanced and Nuclear editions have different coverage. Nuclear-specific requirements are a separate qualification effort. Bentley's published QA process uses expected outputs from hand calculations or other established analyses. [Edition comparison](https://www.bentley.com/globalassets/content/comp-sheet-autopipe-ltr-en-hr.pdf) · [Code editions](https://docs.bentley.com/LiveContent/web/AutoPIPE-v2026/Help/en/Topics/Codes/code_main_code_compliance_calculations.html) · [Verification approach](https://bentleysystems.service-now.com/community?id=kb_article&sysparm_article=KB0116468)
