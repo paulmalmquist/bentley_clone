@@ -54,7 +54,9 @@ function supportLabel(node) {
   return node.restraints.some(Boolean) ? 'Restrained node' : 'Free node';
 }
 const currentCase = () => state.model.cases.find(c => c.id === state.caseId);
-const results = () => state.mode === 'hydraulic' ? state.hydraulic : state.structural;
+const fitUp = () => state.structural?.kind === 'dry-axial-fit-up' ? state.structural : null;
+const frame = () => fitUp() ? null : state.structural;
+const results = () => state.mode === 'hydraulic' ? state.hydraulic : state.mode === 'code' ? frame() : state.structural;
 // Bend arcs add analysis nodes and members; lists show only what the user modelled.
 const userNodes = rows => rows?.filter(n => !n.bendOf);
 const userMembers = rows => rows?.filter(m => !m.bend);
@@ -92,7 +94,8 @@ function runHydraulics() {
   state.hydraulic = null;
   state.hydraulicError = '';
   if (!state.model.hydraulics) {
-    state.hydraulicError = 'This model has no hydraulic boundary conditions. Add a source and outlet demands in Edit model to calculate flow and pressure.';
+    state.hydraulicError = state.flexRecords.length ? 'Hydraulic analysis is unavailable for flexible assemblies.'
+      : 'This model has no hydraulic boundary conditions. Add a source and outlet demands in Edit model to calculate flow and pressure.';
     return;
   }
   try { state.hydraulic = solveHydraulics(state.model); }
@@ -103,7 +106,8 @@ function runCode() {
   state.code = null;
   state.codeError = '';
   if (!state.model.design) {
-    state.codeError = 'This model has no design block. Add a B31.3 design block (installation temperature, materials and checks) in the JSON editor to run code checks.';
+    state.codeError = state.flexRecords.length ? 'B31.3 code checks are unavailable for flexible assemblies.'
+      : 'This model has no design block. Add a B31.3 design block (installation temperature, materials and checks) in the JSON editor to run code checks.';
     return;
   }
   try { state.code = runCodeCheck(state.model); }
@@ -111,8 +115,11 @@ function runCode() {
 }
 
 function defaultSelection() {
+  if (fitUp() && state.mode === 'structural') {
+    return {type:'node', id:extreme(fitUp().nodes, n => Math.abs(n.displacement)).id};
+  }
   const row = state.mode !== 'hydraulic'
-    ? extreme(userNodes(state.structural?.nodes), n => norm(n.translation))
+    ? extreme(userNodes(frame()?.nodes), n => norm(n.translation))
     : extreme(state.hydraulic?.nodes, n => n.pressure, true);
   return {type: 'node', id: row?.id ?? state.model.nodes[0].id};
 }
@@ -251,7 +258,7 @@ function renderBenchCheck(result) {
 function renderInventory() {
   const m = state.model;
   const pairs = [
-    ['Nodes', m.nodes.length], ['Pipe members', m.members.length],
+    ['Nodes', m.nodes.length], ['Members', m.members.length],
     ['Supported nodes', m.nodes.filter(isSupported).length],
     ['Sections', m.sections.length]
   ];
@@ -263,7 +270,11 @@ function renderInventory() {
     ['Source node',h.sourceNode],['Source pressure',formatted(h.sourcePressure/1000) + ' kPa(g)'],
     ['Density',formatted(h.density,5) + ' kg/m³']
   ];
-  const loads = [
+  const loads = fitUp() ? [
+    ['Fixture', 'Dry, unpressurized'], ['Load axis', 'Global ' + fitUp().axis],
+    ['Axial nodal loads', c.nodalLoads.length], ['Support movements', c.supportMotions?.length ?? 0],
+    ['Force residual', formatted(fitUp().forceResidual,5) + ' N']
+  ] : [
     ['Contents density', formatted(c.fluidDensity,5) + ' kg/m³'],
     Number.isFinite(c.temperature) ? ['Metal temperature', formatted(c.temperature,4) + ' °C'] : ['Temperature change', formatted(c.deltaTemperature) + ' K'],
     ['Wall pressure', formatted(c.pressure/1000) + ' kPa'],
@@ -324,6 +335,17 @@ function renderMetrics() {
   let cards;
   if (state.mode === 'code') {
     cards = state.code ? state.code.checks.map(checkCard) : [metric('Code check', null, null, '', '')];
+  } else if (state.mode === 'structural' && fitUp()) {
+    const peak = (label, rows, measure, unit, kind) =>
+      metric(label, extreme(rows, row => Math.abs(measure(row))), measure, unit, kind);
+    const fixed = new Set(state.model.nodes.filter(n => n.restraints['XYZ'.indexOf(r.axis)]).map(n => n.id));
+    cards = [
+      peak('Peak axial displacement',r.nodes,n => n.displacement*1e3,'mm','Node'),
+      peak('Peak axial force',r.members,m => m.axialForce,'N','Member'),
+      peak('Peak axial support reaction',r.nodes.filter(n => fixed.has(n.id)),n => n.reaction,'N','Node')
+    ];
+  } else if (state.mode === 'structural' && state.flexRecords.length) {
+    cards = [];
   } else if (state.mode === 'structural') {
     const displacement = n => norm(n.translation) * 1e3;
     const bending = m => m.maxBendingStress / 1e6;
@@ -376,6 +398,8 @@ function renderInspector() {
   const modelRow = (node ? state.model.nodes : state.model.members).find(item => item.id === id);
   const analysis = node ? results()?.nodes : results()?.members;
   const row = analysis?.find(item => item.id === id);
+  const fixture = state.mode === 'structural' ? fitUp() : null;
+  const frameRow = row && state.mode !== 'hydraulic' && !fixture;
   const axes = ['X','Y','Z'];
   const head = element('div','inspector-head');
   const info = node ? supportLabel(modelRow) : modelRow.from + ' → ' + modelRow.to;
@@ -383,7 +407,12 @@ function renderInspector() {
     element('h3','',id), element('div','inspector-subtitle',info));
   const groups = [head];
   if (node) {
-    if (row && state.mode !== 'hydraulic') {
+    if (row && fixture) {
+      groups.push(inspectGroup('Global ' + fixture.axis + ' · dry fit-up', [
+        ['Displacement', formatted(row.displacement*1e3,5) + ' mm'],
+        ['Support reaction', formatted(row.reaction,5) + ' N']
+      ]));
+    } else if (frameRow) {
       groups.push(inspectGroup('Displacement · mm', axes.map((a,i) => [a,formatted(row.translation[i]*1e3,5)])));
       if (isSupported(modelRow)) {
         groups.push(inspectGroup('Support reaction · kN', axes.map((a,i) => [a,formatted(row.reactionForce[i]/1e3,5)])));
@@ -419,7 +448,13 @@ function renderInspector() {
       groups.push(inspectGroup('Prescribed support motion',prescribed));
     }
   } else {
-    if (row && state.mode !== 'hydraulic') {
+    if (row && fixture) {
+      groups.push(inspectGroup('Axial fit-up · positive in tension', [
+        ['Extension', formatted(row.extension*1e3,5) + ' mm'],
+        ['Axial force', formatted(row.axialForce,5) + ' N'],
+        ['Axial stiffness', formatted(row.axialStiffness,5) + ' N/m']
+      ]));
+    } else if (frameRow) {
       groups.push(inspectGroup('Nominal stress · MPa', [
         ['Peak bending', formatted(row.maxBendingStress/1e6,5)], ['Hoop', formatted(row.hoopStress/1e6,5)],
         ['Longitudinal pressure', formatted(row.longitudinalPressureStress/1e6,5)],
@@ -434,19 +469,28 @@ function renderInspector() {
         ['Head loss', formatted(row.headLoss,5)+' m'], ['Regime', row.regime]
       ]));
     }
-    if (row && state.mode !== 'hydraulic') {
+    if (frameRow) {
       groups.push(inspectGroup('Peak bending location', [
         ['From ' + modelRow.from,formatted(row.maxBendingStation * row.length,5) + ' m'],
         ['Member length',formatted(row.length,5) + ' m']
       ]));
     }
-    const section = state.model.sections.find(s => s.id === modelRow.section);
-    groups.push(inspectGroup('Pipe section', [
-      ['Section', modelRow.section], ['Outside diameter', formatted(section.outerDiameter*1e3,5) + ' mm'],
-      ['Wall thickness', formatted(section.wallThickness*1e3,5) + ' mm']
-    ]));
+    const assembly = modelRow.flexibleAssembly;
+    if (assembly) {
+      groups.push(inspectGroup('Supplier record', [
+        ['Assembly', assembly.kind === 'bellows' ? 'Bellows' : 'Flexible hose'],
+        ['Part number', assembly.partNumber ?? 'Unspecified'],
+        ['Restraint', assembly.restraint ?? 'Unspecified']
+      ]));
+    } else {
+      const section = state.model.sections.find(s => s.id === modelRow.section);
+      groups.push(inspectGroup('Pipe section', [
+        ['Section', modelRow.section], ['Outside diameter', formatted(section.outerDiameter*1e3,5) + ' mm'],
+        ['Wall thickness', formatted(section.wallThickness*1e3,5) + ' mm']
+      ]));
+    }
   }
-  if (row && state.mode !== 'hydraulic') {
+  if (frameRow) {
     const extra = element('details','inspect-extra');
     extra.append(element('summary','',node ? 'Rotations and moments' : 'Local end actions'));
     if (node) {
@@ -482,6 +526,13 @@ function tableDefinition() {
       : [['Flow · L/s', m => m.flow*1e3],['Velocity · m/s', m => m.velocity],
          ['Reynolds no.', m => m.reynolds],['Darcy factor', m => m.frictionFactor],['Head loss · m', m => m.headLoss]];
   }
+  if (fitUp()) {
+    const axis = fitUp().axis;
+    return state.kind === 'node'
+      ? [['Displacement ' + axis + ' · mm', n => n.displacement*1e3],['Reaction ' + axis + ' · N', n => n.reaction]]
+      : [['Extension · mm', m => m.extension*1e3],['Axial force · N', m => m.axialForce],['Axial stiffness · N/m', m => m.axialStiffness]];
+  }
+  if (state.flexRecords.length) return [];
   if (state.kind === 'member') {
     return [['Peak bending · MPa', m => m.maxBendingStress/1e6],
       ['Peak |axial| · MPa', m => m.maxAxialStress/1e6],['Torsional shear · MPa', m => m.maxTorsionalShear/1e6],
@@ -572,7 +623,9 @@ function renderTable() {
     body.append(tr);
   }
   table.replaceChildren(head,body);
-  el('results-detail').textContent = state.mode === 'structural' ? currentCase().name : 'Steady flow';
+  el('results-detail').textContent = state.mode === 'structural'
+    ? currentCase().name + (fitUp() ? (member ? ' · tension positive' : ' · global ' + fitUp().axis) : '')
+    : 'Steady flow';
   el('table-controls').hidden = false;
 }
 
@@ -583,9 +636,9 @@ function setPressed(selector, property, value) {
 }
 
 function renderSelection() {
-  const {model,structural,hydraulic,view,selected} = state;
+  const {model,hydraulic,view,selected} = state;
   const mode = state.mode === 'code' ? 'structural' : state.mode;
-  renderViewport(el('viewport'),{model,structural,hydraulic,mode,view,selected,onSelect:setSelection});
+  renderViewport(el('viewport'),{model,structural:frame(),hydraulic,mode,view,selected,onSelect:setSelection});
   renderInspector();
   setPressed('[data-kind]', 'kind', state.kind);
   renderTable();
@@ -601,7 +654,9 @@ function render() {
   setPressed('[data-mode]', 'mode', state.mode);
   setPressed('[data-view]', 'view', state.view);
   renderMetrics();
-  el('model-method').textContent = {structural: 'Beams with bend flexibility · contact supports · nominal stresses',
+  const structuralMethod = fitUp() ? 'Dry axial fit-up · unpressurized · global ' + fitUp().axis
+    : state.flexRecords.length ? 'Model geometry · supplier records' : 'Beams with bend flexibility · contact supports · nominal stresses';
+  el('model-method').textContent = {structural: structuralMethod,
     hydraulic: 'Steady liquid · single-source tree', code: 'ASME B31.3 · Appendix D SIFs · ' + currentCase().name}[state.mode];
   const balanceFailed = state.structural?.equilibrium?.withinTolerance === false;
   const equilibriumWarning = balanceFailed ? 'Global force or moment balance exceeds numerical tolerance. Review the residuals in the calculation report.' : '';
@@ -620,7 +675,7 @@ function render() {
   renderSelection();
   el('edit-model').disabled = false;
   el('export-model').disabled = false;
-  el('export-report').textContent = state.flexRecords.length ? 'Export supplier record' : 'Export report';
+  el('export-report').textContent = state.flexRecords.length && !fitUp() ? 'Export supplier record' : 'Export report';
   el('export-report').disabled = !state.structural && !state.hydraulic && !state.flexRecords.length;
 }
 

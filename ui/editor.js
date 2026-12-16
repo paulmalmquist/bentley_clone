@@ -395,7 +395,7 @@ export function openModelEditor(model, onSave, memberId) {
     for (const option of kind.querySelector('select').options) option.textContent = names[option.value];
     panel.append(grid(kind));
     if (!record) return;
-    panel.append(el('p', 'pe-hint', 'Enter values as supplied. Leave unknown values blank. Tagged assemblies are available for inventory review only.'));
+    panel.append(el('p', 'pe-hint', 'Enter values as supplied. Leave unknown values blank.'));
     panel.append(grid(...['manufacturer', 'partNumber', 'datasheet', 'revision'].map(key =>
       textField(FLEX_FIELD_LABELS[key], record, key, null, true))));
     const properties = el('details', 'pe-springs');
@@ -405,8 +405,19 @@ export function openModelEditor(model, onSave, memberId) {
       else delete record.restraint;
     });
     restraint.querySelector('option[value=""]').textContent = 'Unspecified';
+    const travel = record.axialTravelRange || [];
+    const travelFields = ['Minimum axial travel (m)', 'Maximum axial travel (m)'].map((label, i) => {
+      const endpoint = numberField(label, travel, i, 1, true);
+      endpoint.querySelector('input').addEventListener('input', () => {
+        if (travel[0] === undefined && travel[1] === undefined) delete record.axialTravelRange;
+        else record.axialTravelRange = travel;
+      });
+      return endpoint;
+    });
     properties.append(el('summary', '', 'Supplier properties · SI'),
-      grid(...numericKeys.map(key => numberField(FLEX_FIELD_LABELS[key], record, key, 1, true)), restraint));
+      grid(...numericKeys.map(key => numberField(FLEX_FIELD_LABELS[key], record, key, 1, true)), restraint),
+      el('p', 'pe-hint', 'Record travel from the installed length. Extension is positive and compression is negative.'),
+      grid(...travelFields));
     panel.append(properties, action('Remove supplier record', () => {
       delete member.flexibleAssembly;
       render();

@@ -11,7 +11,7 @@ for (const css of ['ui/style.css','ui/editor.css']) {
   page = page.replace('<link rel="stylesheet" href="./'+css+'">', () => '<style>'+style+'</style>');
 }
 const bundle = await build({absWorkingDir:fileURLToPath(root),entryPoints:['ui/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false});
-const examples = Object.fromEntries(await Promise.all(['cantilever','cooling-water','support-movement','lox-feed','flex-intake'].map(async name =>
+const examples = Object.fromEntries(await Promise.all(['cantilever','cooling-water','support-movement','lox-feed','flex-intake','dry-fit-up'].map(async name =>
   [name, JSON.parse(await read('examples/'+name+'.json'))])));
 function embedJson(id, value) {
   return '<script type="application/json" id="'+id+'">'+JSON.stringify(value).replaceAll('<','\\u003c')+'</script>\n';

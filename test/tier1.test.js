@@ -3,7 +3,9 @@
 // independently of core/b313.js, so a transcription error in either place fails a test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { solveFrame } from '../core/frame.js';
 import { runCodeCheck } from '../core/b313.js';
 import { validateModel } from '../core/model.js';
@@ -393,7 +395,7 @@ test('design validation catches inconsistent temperatures and unknown references
   assert.throws(() => runCodeCheck(hot), /not defined at 200 °C/);
 });
 
-test('codecheck CLI prints the result with an input digest and exits 3 on a failing check', async () => {
+test('codecheck CLI prints the result with an input digest and exits 3 on a failing check', () => {
   const cli = fileURLToPath(new URL('../bin/pipework.js', import.meta.url));
   const lox = fileURLToPath(new URL('../examples/lox-feed.json', import.meta.url));
   const ok = JSON.parse(execFileSync(process.execPath, [cli, 'codecheck', lox], { encoding: 'utf8' }));
@@ -402,14 +404,14 @@ test('codecheck CLI prints the result with an input digest and exits 3 on a fail
   const model = example('lox-feed');
   model.cases.find(c => c.id === 'OPE').pressure = 40e6;
   model.cases.find(c => c.id === 'SUS').pressure = 40e6;
-  const file = fileURLToPath(new URL('../test/.tmp-failing.json', import.meta.url));
-  const { writeFileSync, rmSync } = await import('node:fs');
-  writeFileSync(file, JSON.stringify(model));
+  const dir = mkdtempSync(join(tmpdir(), 'pipework-codecheck-'));
+  const file = join(dir, 'failing.json');
   try {
+    writeFileSync(file, JSON.stringify(model));
     const run = spawnSync(process.execPath, [cli, 'codecheck', file], { encoding: 'utf8' });
     assert.equal(run.status, 3);
     assert.equal(JSON.parse(run.stdout).passed, false);
-  } finally { rmSync(file); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
   const html = execFileSync(process.execPath, [cli, 'report', lox, 'OPE'], { encoding: 'utf8' });
   assert.match(html, /<h2>ASME B31.3 code check<\/h2>/);
   assert.match(html, /All checks pass/);

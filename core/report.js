@@ -1,3 +1,4 @@
+import { solveFrame } from './frame.js';
 import { flexInventory, FLEX_FIELD_LABELS } from './flex-catalog.js';
 
 export const VERSION = '0.2.0';
@@ -87,9 +88,7 @@ function snapshotBlock(snapshot, summary) {
   return '<details><summary>'+escape(summary)+'</summary><pre>'+escape(JSON.stringify(snapshot,null,2))+'</pre></details>';
 }
 
-// A supplier record cannot supply structural, hydraulic, or code results. Render from
-// the current input only, even if the caller passed results cached from an older model.
-function supplierReport(model, caseId, inventory) {
+function supplierReport(model, caseId, inventory, reason) {
   const blocks = inventory.map(assembly => {
     const entered = Object.entries(FLEX_FIELD_LABELS)
       .filter(([field]) => Object.hasOwn(assembly,field) && field !== 'kind')
@@ -100,11 +99,33 @@ function supplierReport(model, caseId, inventory) {
       (entered.length ? table(['Supplier field','Recorded value'],entered) : '');
   });
   const snapshot = {version:VERSION,caseId,model,flexibleAssemblies:inventory,
-    analysisStatus:'unsupported-flexible-assembly',structural:null,hydraulic:null,codeCheck:null};
+    analysisStatus:'unsupported-flexible-assembly',reason,structural:null,hydraulic:null,codeCheck:null};
   const body = '<h2>Flexible assembly supplier record</h2>'+
-    '<p>These entries document installed assemblies. Structural analysis, hydraulic analysis and B31.3 assessment are unavailable for this model. Field completeness records data entry only.</p>'+
+    '<p>These entries document installed assemblies. Field completeness records data entry only.</p><p>'+escape(reason)+'</p>'+
     blocks.join('')+snapshotBlock(snapshot,'Complete model and supplier inventory (SI JSON)');
   return recordPage(model,'Flexible assembly supplier record','Supplier record',body);
+}
+
+function fitUpReport(model, loadCase, result, inventory) {
+  const byMember = new Map(inventory.map(entry => [entry.member, entry]));
+  const nodes = table(['Node', 'Displacement (mm)', 'Fixture reaction on assembly (N)'],
+    result.nodes.map(row => [row.id, num(row.displacement * 1000), num(row.reaction)]));
+  const members = table(['Member', 'Type', 'Extension (mm)', 'Axial force (N)', 'Axial rate (N/m)', 'Specified travel (mm)', 'Supplier reference'],
+    result.members.map(row => {
+      const record = byMember.get(row.id);
+      const travel = record.axialTravelRange.map(value => num(value * 1000)).join(' to ');
+      return [row.id, record.kind, num(row.extension * 1000), num(row.axialForce), num(row.axialStiffness),
+        travel, [record.manufacturer, record.partNumber, record.datasheet, record.revision].join(' · ')];
+    }));
+  const snapshot = {version:VERSION, caseId:loadCase.id, model, analysisStatus:result.kind,
+    structural:result, hydraulic:null, codeCheck:null};
+  const body = '<h2>Dry axial fit-up · '+escape(loadCase.name)+'</h2>'+
+    '<p>Displacements and fixture reactions follow global +'+escape(result.axis)+'. Positive member force denotes tension. '+
+    'The calculation uses the recorded axial rates for an empty, guided fixture at installation temperature.</p>'+
+    '<h3>Nodal movement and reactions</h3>'+nodes+'<h3>Assembly extension and force</h3>'+members+
+    '<p>Sum of applied axial forces and fixture reactions = '+num(result.forceResidual)+' N.</p>'+
+    snapshotBlock(snapshot,'Complete model and full-precision fit-up results (SI JSON)');
+  return recordPage(model, 'Dry axial fit-up', 'Calculation record', body);
 }
 
 // The complete SI input and output travel with the report for independent review.
@@ -112,7 +133,13 @@ export function makeReport(model, caseId, structural, hydraulic, errors = {}, co
   const c = model.cases.find(c => c.id === caseId);
   if (!c) throw new Error('Choose an existing load case for the report.');
   const inventory = flexInventory(model);
-  if (inventory.length) return supplierReport(model, caseId, inventory);
+  if (inventory.length) {
+    // Re-evaluate the current input so a report never inherits a cached fit-up or frame result.
+    let result;
+    try { result = solveFrame(model, caseId); }
+    catch (error) { return supplierReport(model, caseId, inventory, error.message); }
+    return fitUpReport(model, c, result, inventory);
+  }
   if (structural && structural.caseId !== caseId) throw new Error('The solved load case differs from the requested report.');
   const block = (value, fn, reason) => value ? fn(value) : '<p>'+escape(reason)+'</p>';
   const snapshot = {version:VERSION,caseId,model,structural:structural??null,hydraulic:hydraulic??null,codeCheck:code??null,errors};

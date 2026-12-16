@@ -54,6 +54,27 @@ test('a supplier reference alone leaves missing technical quantities visible', (
   assert.deepEqual(flexInventory(model)[0].missing, ['angularStiffness', 'restraint']);
 });
 
+test('supplier travel ranges may be bidirectional or one-sided and remain optional for inventory', () => {
+  for (const range of [[-0.01, 0.025], [0, 0.025], [-0.01, 0]]) {
+    const model = withAssembly({ ...bellows, axialTravelRange: range });
+    const [row] = flexInventory(JSON.parse(JSON.stringify(model)));
+    assert.equal(row.dataComplete, true);
+    assert.deepEqual(row.axialTravelRange, range);
+    const [inMemory] = flexInventory(model);
+    inMemory.axialTravelRange[0] = -1;
+    assert.deepEqual(model.members[0].flexibleAssembly.axialTravelRange, row.axialTravelRange);
+  }
+  assert.equal(flexInventory(withAssembly(bellows))[0].dataComplete, true);
+});
+
+test('supplier travel validation requires two finite ordered endpoints that include zero', () => {
+  for (const range of [null, {}, [], [0], [-1, 0, 1], [0, 0], [-2, -1], [1, 2],
+      [2, -2], [null, 1], [0, Infinity], ['-0.1', 0.1], [NaN, 1]]) {
+    assert.throws(() => validateModel(withAssembly({ kind: 'hose', axialTravelRange: range })),
+      /members\[0\]\.flexibleAssembly\.axialTravelRange/);
+  }
+});
+
 test('invalid optional supplier data fails at its model location even in incomplete drafts', () => {
   const invalid = [
     [null, 'flexibleAssembly:'], [[], 'flexibleAssembly:'], [{}, '.kind:'],

@@ -135,7 +135,7 @@ const sectionFields = ['outerDiameter', 'wallThickness', 'youngModulus', 'poisso
 function checkFlexibleAssembly(assembly, path) {
   const textLimits = { manufacturer: 160, partNumber: 160, datasheet: 1024, revision: 160 };
   const quantities = ['installationLength', 'axialStiffness', 'lateralStiffness', 'angularStiffness', 'effectiveArea'];
-  record(assembly, path, ['kind'], [...Object.keys(textLimits), ...quantities, 'restraint']);
+  record(assembly, path, ['kind'], [...Object.keys(textLimits), ...quantities, 'restraint', 'axialTravelRange']);
   if (!['bellows', 'hose'].includes(assembly.kind)) fail(`${path}.kind`, 'expected bellows or hose');
   for (const [key, limit] of Object.entries(textLimits)) {
     if (Object.hasOwn(assembly, key)) label(assembly[key], `${path}.${key}`, limit);
@@ -143,6 +143,16 @@ function checkFlexibleAssembly(assembly, path) {
   // Omit an unknown supplier value. Zero must never become an inferred catalogue rate.
   for (const key of quantities) {
     if (Object.hasOwn(assembly, key)) positive(assembly[key], `${path}.${key}`);
+  }
+  if (Object.hasOwn(assembly, 'axialTravelRange')) {
+    const rangePath = `${path}.axialTravelRange`;
+    array(assembly.axialTravelRange, rangePath, 2, 2);
+    const [min, max] = assembly.axialTravelRange;
+    finite(min, `${rangePath}[0]`);
+    finite(max, `${rangePath}[1]`);
+    if (min > 0 || max < 0 || min >= max) {
+      fail(rangePath, 'minimum and maximum travel must include zero and have positive span');
+    }
   }
   if (Object.hasOwn(assembly, 'restraint') && !['unrestrained', 'tied', 'unknown'].includes(assembly.restraint)) {
     fail(`${path}.restraint`, 'expected unrestrained, tied or unknown');

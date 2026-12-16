@@ -64,3 +64,17 @@ test('supplier report discards previously solved pipe results in both HTML and i
     assert.ok(html.includes('&quot;'+key+'&quot;: null'));
   }
 });
+
+test('fit-up reports follow the selected case and discard solved results after the model changes', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../examples/dry-fit-up.json', import.meta.url)));
+  const previous = solveFrame(fixture, 'PULL');
+  const compression = makeReport(fixture, 'PUSH', previous, null);
+  assert.match(compression, /<h2>Dry axial fit-up · Push the guided end<\/h2>/);
+  assert.match(compression, /<td>C<\/td><td>-4\.5<\/td><td>0<\/td>/);
+  assert.match(compression, /<td>H1<\/td><td>hose<\/td><td>-3<\/td><td>-30<\/td>/);
+  fixture.members[1].flexibleAssembly.axialTravelRange = [0, 0.003];
+  const unavailable = makeReport(fixture, 'PUSH', previous, null);
+  assert.match(unavailable, /member H1 extension is outside its supplier axialTravelRange/);
+  assert.match(unavailable, /&quot;structural&quot;: null/);
+  assert.doesNotMatch(unavailable, /Nodal movement and reactions|Assembly extension and force/);
+});

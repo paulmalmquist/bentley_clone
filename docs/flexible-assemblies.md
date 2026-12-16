@@ -12,13 +12,14 @@ An optional `members[].flexibleAssembly` marks the physical assembly installed b
 | `manufacturer`, `partNumber`, `datasheet`, `revision` | Identify the source of the recorded properties. The datasheet field accepts a document number or other plain-text reference. |
 | `installationLength` | Supplier length in m. |
 | `axialStiffness`, `lateralStiffness` | Positive supplier rates in N/m. |
+| `axialTravelRange` | Documented minimum and maximum extension in m, measured from installed length. A signed interval including zero is required for the dry fit-up solve. |
 | `angularStiffness` | Positive supplier rate in N·m/rad. |
 | `effectiveArea` | Supplied effective area in m². |
 | `restraint` | `tied`, `unrestrained` or `unknown`. |
 
 Both checklists use the four source fields and installation length. Bellows also require the three rates, area and an identified restraint configuration for the inventory to report all fields recorded. A hose may include any documented rates. Omit an unknown numerical property. Zero is a numerical input and is rejected for these properties.
 
-Structural analysis, hydraulic analysis, EPANET export and piping-code assessment currently cannot represent these installed assemblies. They identify the affected members. Exporting the model JSON or the supplier report remains available, including for partial records. Entering an effective area or selecting tied restraint does not activate a pressure-thrust or tie-rod model. A supplier report carries the current model and inventory and omits numerical results from earlier solves.
+For a guided, ambient fixture with a documented rate and travel interval on every assembly, Structural reports axial extension, force and fixture reactions. The calculation record includes the supplier sources and the full-precision solution. For other cases, exporting the report provides the current inventory and the reason a structural result is unavailable. Hydraulic analysis, EPANET export and B31.3 assessment remain unavailable for models with flexible assemblies. Effective area and restraint type are supplier records only for pressurized or tied assemblies. [Dry axial fit-up workflow and hand checks](dry-fit-up.md)
 
 ## Checking a bench sheet
 

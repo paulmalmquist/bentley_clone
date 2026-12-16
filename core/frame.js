@@ -1,4 +1,5 @@
 import { validateModel } from './model.js';
+import { solveDryFitUp } from './fit-up.js';
 import { assertSupportedMembers } from './flex-scope.js';
 import { checkEquilibrium } from './equilibrium.js';
 import { expandModel } from './geometry.js';
@@ -378,6 +379,7 @@ function frameWarnings(model, loadCase, nodeResults, memberResults) {
 export function solveFrame(model, caseId) {
   validateModel(model);
   if (!model.cases.some(c => c.id === caseId)) throw new Error('Unknown structural case ' + caseId + '.');
+  if (model.members.every(member => member.flexibleAssembly)) return solveDryFitUp(model, caseId);
   assertSupportedMembers(model, 'Structural analysis');
   const analysis = expandModel(model);
   const loadCase = analysis.cases.find(c => c.id === caseId);

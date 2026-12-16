@@ -12,7 +12,7 @@ import { auditCycles } from '../core/cycle-register.js';
 
 const usage = `Usage: node bin/pipework.js COMMAND MODEL.json [ARG]
   validate                      Check model inputs and references.
-  frame MODEL.json CASE         Print static frame results (SI).
+  frame MODEL.json CASE         Print static frame or dry axial fit-up results (SI).
   hydraulics                    Print steady hydraulic results (SI).
   batch                         Solve every case and any hydraulic model.
   report MODEL.json CASE        Print a standalone HTML calculation report.

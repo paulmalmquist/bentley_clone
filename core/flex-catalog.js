@@ -8,6 +8,7 @@ export const FLEX_FIELD_LABELS = Object.freeze({
   revision: 'Datasheet revision',
   installationLength: 'Installation length (m)',
   axialStiffness: 'Axial stiffness (N/m)',
+  axialTravelRange: 'Axial travel range (m, minimum to maximum)',
   lateralStiffness: 'Lateral stiffness (N/m)',
   angularStiffness: 'Angular stiffness (N·m/rad)',
   effectiveArea: 'Effective area (m²)',
@@ -27,7 +28,9 @@ export function flexInventory(model) {
     const required = assembly.kind === 'bellows' ? bellowsFields : recordFields;
     const missing = required.filter(key =>
       !Object.hasOwn(assembly, key) || (key === 'restraint' && assembly.restraint === 'unknown'));
-    inventory.push({ member: member.id, ...assembly, missing, dataComplete: missing.length === 0 });
+    const row = { member: member.id, ...assembly, missing, dataComplete: missing.length === 0 };
+    if (assembly.axialTravelRange) row.axialTravelRange = [...assembly.axialTravelRange];
+    inventory.push(row);
   }
   return inventory;
 }
