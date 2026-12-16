@@ -5,6 +5,7 @@ import { solveFrame } from '../core/frame.js';
 import { solveHydraulics } from '../core/hydraulics.js';
 import { makeReport, VERSION } from '../core/report.js';
 import { compareReference } from '../core/compare.js';
+import { runCodeCheck } from '../core/b313.js';
 
 const usage = `Usage: node bin/pipework.js COMMAND MODEL.json [ARG]
   validate                      Check model inputs and references.
@@ -13,13 +14,14 @@ const usage = `Usage: node bin/pipework.js COMMAND MODEL.json [ARG]
   batch                         Solve every case and any hydraulic model.
   report MODEL.json CASE        Print a standalone HTML calculation report.
   epanet                        Write a steady hydraulic EPANET .inp to stdout.
+  codecheck                     Run the model's B31.3 checks; exit status 3 if any fails.
   compare MODEL.json REF.json   Compare named results with external targets.
 Example: node bin/pipework.js frame examples/cantilever.json TIP`;
 const [command, file, arg, ...rest] = process.argv.slice(2);
 const json = x => console.log(JSON.stringify(x,null,2));
 async function run() {
   if (command === '--help' || command === '-h') { console.log(usage); return; }
-  if (!file || rest.length || !['validate','frame','hydraulics','batch','report','compare','epanet'].includes(command)) throw new Error(usage);
+  if (!file || rest.length || !['validate','frame','hydraulics','batch','report','compare','epanet','codecheck'].includes(command)) throw new Error(usage);
   const needsArg = ['frame','report','compare'].includes(command);
   if (needsArg !== (arg !== undefined)) throw new Error(usage);
   const bytes = await readFile(file);
@@ -28,6 +30,12 @@ async function run() {
   if (command === 'validate') { json({...context,schemaVersion:model.schemaVersion,cases:model.cases.map(c=>c.id)}); return; }
   if (command === 'frame') { json({...context,...solveFrame(model,arg)}); return; }
   if (command === 'hydraulics') { json({...context,...solveHydraulics(model)}); return; }
+  if (command === 'codecheck') {
+    const result = runCodeCheck(model);
+    json({...context,...result});
+    if (!result.passed) process.exitCode = 3;
+    return;
+  }
   if (command === 'epanet') {
     const {makeEpanetInput} = await import('../core/epanet.js');
     process.stdout.write(makeEpanetInput(model)); return;
@@ -40,8 +48,12 @@ async function run() {
     if (model.hydraulics) {
       try { hydraulic = solveHydraulics(model); } catch (e) { errors.hydraulic = e.message; }
     }
+    let code = null;
+    if (model.design) {
+      try { code = runCodeCheck(model); } catch (e) { errors.code = e.message; }
+    }
     if (!frame && !hydraulic) throw new Error(Object.values(errors).join(' '));
-    console.log(makeReport(model,arg,frame,hydraulic,errors));
+    console.log(makeReport(model,arg,frame,hydraulic,errors,code));
     if (Object.keys(errors).length) console.error('Partial report. '+Object.values(errors).join(' '));
     return;
   }

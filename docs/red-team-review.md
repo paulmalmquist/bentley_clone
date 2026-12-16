@@ -37,6 +37,9 @@ Reviewed commit `535431f` ("Build Pipework piping analysis workbench…"), the f
 
 ## Recommended next steps, in order
 
+**Update (Pipework 0.2):** steps 1–3 are implemented, along with pressure elongation from step 5. See [B31.3 method and verification](b31-3-method.md). The remaining Tier 1 caveats: allowables in the library above 38 °C, B31J SIFs, and comparison against the team's AutoPIPE runs.
+
+
 1. **Code-compliance layer (B31.3 first, then B31.1).** Add load-case combinations (sustained = W+P, expansion range = T1−T0 with displacements, occasional). Compute S_L = PD/4t + i·M/Z, the expansion range S_E = √(S_b² + 4S_t²) with SIFs, and allowables S_h, S_c and S_A = f(1.25S_c + 0.25S_h). Report pass/fail ratios. This is what turns a frame solver into a pipe-stress tool. Verify against code-committee sample problems and the team's own AutoPIPE runs.
 2. **Bend and tee elements.** Add curved-pipe elements, or straight elements with flexibility factors, for elbows. Use the h-based k and i from B31.3 Appendix D, with pressure stiffening, and add tee SIFs. Benchmark with a single L-bend thermal case against hand calculation and PSI.
 3. **Nonlinear supports.** Add one-way (+Z) rests, gaps and Coulomb friction using an active-set iteration on the existing linear solver. The new hold-down warning already identifies where this matters. Add spring-hanger sizing (variable and constant) after that.

@@ -3,6 +3,7 @@ import {solveFrame} from '../core/frame.js';
 import {solveHydraulics} from '../core/hydraulics.js';
 import {makeEpanetInput} from '../core/epanet.js';
 import {makeReport} from '../core/report.js';
+import {runCodeCheck} from '../core/b313.js';
 import {renderViewport} from './viewport.js';
 import {openModelEditor} from './editor.js';
 
@@ -10,8 +11,10 @@ const el = id => document.getElementById(id);
 const storageKey = 'pipework.workspace.v1';
 const state = {
   model: null, caseId: null, mode: 'structural', view: 'iso', kind: 'node', selected: null,
-  structural: null, hydraulic: null, structuralError: '', hydraulicError: ''
+  structural: null, hydraulic: null, structuralError: '', hydraulicError: '', code: null, codeError: ''
 };
+const MODES = ['structural', 'hydraulic', 'code'];
+const CHECK_NAMES = {sustained: 'Sustained', expansion: 'Expansion range', occasional: 'Occasional', pressure: 'Pressure thickness'};
 let openRequest = 0;
 
 function element(tag, className, content) {
@@ -36,15 +39,21 @@ function formatted(value, digits = 3) {
 const norm = vector => Math.hypot(...vector);
 const dofLabels = ['X','Y','Z','Rx','Ry','Rz'];
 const hasSprings = node => node.springs?.some(k => k > 0) ?? false;
-const isSupported = node => node.restraints.some(Boolean) || hasSprings(node);
+const isSupported = node => node.restraints.some(Boolean) || hasSprings(node) || Boolean(node.supports?.length);
 
 function supportLabel(node) {
+  if (node.supports?.length) return node.supports.some(s => s.oneWay) ? 'Resting support' : 'Directional support';
+  if (node.bend) return 'Bend · radius ' + formatted(node.bend.radius * 1000, 4) + ' mm';
+  if (node.fitting) return 'Fitting · ' + node.fitting.type;
   if (node.restraints.every(Boolean)) return 'Fixed anchor';
   if (hasSprings(node)) return node.restraints.some(Boolean) ? 'Restraint and spring support' : 'Spring support';
   return node.restraints.some(Boolean) ? 'Restrained node' : 'Free node';
 }
 const currentCase = () => state.model.cases.find(c => c.id === state.caseId);
-const results = () => state.mode === 'structural' ? state.structural : state.hydraulic;
+const results = () => state.mode === 'hydraulic' ? state.hydraulic : state.structural;
+// Bend arcs add analysis nodes and members; lists show only what the user modelled.
+const userNodes = rows => rows?.filter(n => !n.bendOf);
+const userMembers = rows => rows?.filter(m => !m.bend);
 
 function extreme(rows, measure, min = false) {
   if (!rows?.length) return null;
@@ -86,9 +95,20 @@ function runHydraulics() {
   catch (error) { state.hydraulicError = error.message; }
 }
 
+function runCode() {
+  state.code = null;
+  state.codeError = '';
+  if (!state.model.design) {
+    state.codeError = 'This model has no design block. Add a B31.3 design block (installation temperature, materials and checks) in the JSON editor to run code checks.';
+    return;
+  }
+  try { state.code = runCodeCheck(state.model); }
+  catch (error) { state.codeError = error.message; }
+}
+
 function defaultSelection() {
-  const row = state.mode === 'structural'
-    ? extreme(state.structural?.nodes, n => norm(n.translation))
+  const row = state.mode !== 'hydraulic'
+    ? extreme(userNodes(state.structural?.nodes), n => norm(n.translation))
     : extreme(state.hydraulic?.nodes, n => n.pressure, true);
   return {type: 'node', id: row?.id ?? state.model.nodes[0].id};
 }
@@ -98,10 +118,11 @@ function setModel(model, options = {}) {
   const existing = state.selected;
   state.model = model;
   state.caseId = model.cases.find(c => c.id === options.caseId)?.id ?? model.cases[0].id;
-  state.mode = options.mode === 'hydraulic' ? 'hydraulic' : 'structural';
+  state.mode = MODES.includes(options.mode) ? options.mode : 'structural';
   state.view = ['iso', 'plan', 'front'].includes(options.view) ? options.view : 'iso';
   runStructure();
   runHydraulics();
+  runCode();
   const selectedItems = existing?.type === 'member' ? model.members : model.nodes;
   state.selected = options.preserve && selectedItems.some(item => item.id === existing?.id)
     ? existing : defaultSelection();
@@ -135,9 +156,9 @@ async function loadExample(name, startupNotice) {
 }
 
 function activateCase(id) {
-  if (id === state.caseId && state.mode === 'structural') return;
+  if (id === state.caseId && state.mode !== 'hydraulic') return;
   state.caseId = id;
-  state.mode = 'structural';
+  if (state.mode === 'hydraulic') state.mode = 'structural';
   runStructure();
   saveWorkspace();
   render();
@@ -151,7 +172,7 @@ function renderCases() {
     const button = element('button', 'case-item', c.name);
     button.type = 'button';
     button.dataset.caseId = c.id;
-    button.setAttribute('aria-pressed', String(c.id === state.caseId && state.mode === 'structural'));
+    button.setAttribute('aria-pressed', String(c.id === state.caseId && state.mode !== 'hydraulic'));
     button.addEventListener('click', () => activateCase(c.id));
     list.append(button);
   }
@@ -184,13 +205,19 @@ function renderInventory() {
   ];
   const loads = [
     ['Contents density', formatted(c.fluidDensity,5) + ' kg/m³'],
-    ['Temperature change', formatted(c.deltaTemperature) + ' K'],
+    Number.isFinite(c.temperature) ? ['Metal temperature', formatted(c.temperature,4) + ' °C'] : ['Temperature change', formatted(c.deltaTemperature) + ' K'],
     ['Wall pressure', formatted(c.pressure/1000) + ' kPa'],
     ['Nodal loads', c.nodalLoads.length],
     ...(c.supportMotions?.length ? [['Support movements',c.supportMotions.length]] : [])
   ];
-  el('inputs-title').textContent = hydraulic ? 'Hydraulic inputs' : 'Case inputs';
-  el('case-inputs').replaceChildren(...definitionList(hydraulic ? boundary : loads).children);
+  const d = m.design;
+  const design = !d ? [['Design basis','None']] : [
+    ['Code', d.code + ' · SIF App. D'], ['Installed at', formatted(d.installTemperature,4) + ' °C'], ['Checks', d.checks.length],
+    ['Result', state.code ? (state.code.passed ? 'All pass' : 'Failures') : 'Unavailable']
+  ];
+  const code = state.mode === 'code';
+  el('inputs-title').textContent = hydraulic ? 'Hydraulic inputs' : code ? 'Design basis' : 'Case inputs';
+  el('case-inputs').replaceChildren(...definitionList(hydraulic ? boundary : code ? design : loads).children);
 }
 
 function metric(label, row, measure, unit, note) {
@@ -208,17 +235,43 @@ function metric(label, row, measure, unit, note) {
   return card;
 }
 
+function codeLocation(row) {
+  if (row.node && state.model.nodes.some(n => n.id === row.node)) return {type:'node', id:row.node};
+  if (state.model.members.some(m => m.id === row.member)) return {type:'member', id:row.member};
+  if (state.model.nodes.some(n => n.id === row.member)) return {type:'node', id:row.member};
+  return null;
+}
+
+function checkCard(check) {
+  const g = check.governing;
+  const card = element(g ? 'button' : 'div', 'metric' + (check.passed ? '' : ' is-failing'));
+  const target = g && codeLocation(g);
+  if (target) {
+    card.type = 'button';
+    card.title = 'Inspect ' + g.location;
+    card.addEventListener('click', () => setSelection(target));
+  }
+  const reading = element('div', 'metric-reading');
+  reading.append(element('span', 'metric-value', g ? formatted(g.ratio, 3) : '—'),
+    element('span', 'metric-unit', check.passed ? 'of allowable · pass' : 'of allowable · FAIL'));
+  card.append(element('div', 'metric-label', check.id + ' · ' + CHECK_NAMES[check.type]), reading,
+    element('div', 'metric-detail', g ? g.location : 'No result'));
+  return card;
+}
+
 function renderMetrics() {
   const r = results();
   let cards;
-  if (state.mode === 'structural') {
+  if (state.mode === 'code') {
+    cards = state.code ? state.code.checks.map(checkCard) : [metric('Code check', null, null, '', '')];
+  } else if (state.mode === 'structural') {
     const displacement = n => norm(n.translation) * 1e3;
     const bending = m => m.maxBendingStress / 1e6;
     const reaction = n => norm(n.reactionForce) / 1e3;
     const supported = new Set(state.model.nodes.filter(isSupported).map(n => n.id));
     cards = [
-      metric('Peak node displacement', extreme(r?.nodes, displacement), displacement, 'mm', 'Node'),
-      metric('Peak nominal bending stress', extreme(r?.members, bending), bending, 'MPa', 'Member'),
+      metric('Peak node displacement', extreme(userNodes(r?.nodes), displacement), displacement, 'mm', 'Node'),
+      metric('Peak nominal bending stress', extreme(userMembers(r?.members), bending), bending, 'MPa', 'Member'),
       metric('Peak support reaction', extreme(r?.nodes.filter(n => supported.has(n.id)), reaction), reaction, 'kN', 'Node')
     ];
   } else {
@@ -270,7 +323,7 @@ function renderInspector() {
     element('h3','',id), element('div','inspector-subtitle',info));
   const groups = [head];
   if (node) {
-    if (row && state.mode === 'structural') {
+    if (row && state.mode !== 'hydraulic') {
       groups.push(inspectGroup('Displacement · mm', axes.map((a,i) => [a,formatted(row.translation[i]*1e3,5)])));
       if (isSupported(modelRow)) {
         groups.push(inspectGroup('Support reaction · kN', axes.map((a,i) => [a,formatted(row.reactionForce[i]/1e3,5)])));
@@ -282,6 +335,13 @@ function renderInspector() {
         ['Hydraulic head',formatted(row.hydraulicHead,5) + ' m'], ['Demand',formatted(row.demand*1e3,5) + ' L/s']
       ]));
     }
+    const supportRows = state.mode !== 'hydraulic' ? state.structural?.supports?.filter(r => r.node === id) ?? [] : [];
+    if (supportRows.length) {
+      groups.push(inspectGroup('Directional supports', supportRows.map(r => [
+        (r.oneWay ? 'One-way ' : 'Two-way ') + '[' + r.direction.map(v => formatted(v,2)).join(', ') + ']',
+        r.status + ' · N ' + formatted(r.normalForce,4) + ' N' + (Math.hypot(...r.frictionForce) ? ' · friction ' + formatted(Math.hypot(...r.frictionForce),4) + ' N' : '')
+      ])));
+    }
     const locked = dofLabels.filter((_,i) => modelRow.restraints[i]).join(', ');
     groups.push(inspectGroup('Geometry', [
       ['XYZ · m', [modelRow.x,modelRow.y,modelRow.z].map(x => formatted(x,4)).join(', ')],
@@ -292,14 +352,14 @@ function renderInspector() {
         [[dofLabels[i],formatted(k,6) + (i < 3 ? ' N/m' : ' N·m/rad')]] : []);
       groups.push(inspectGroup('Ground spring stiffness',springs));
     }
-    const motion = state.mode === 'structural' && currentCase().supportMotions?.find(m => m.node === id);
+    const motion = state.mode !== 'hydraulic' && currentCase().supportMotions?.find(m => m.node === id);
     if (motion) {
       const prescribed = [...motion.translation,...motion.rotation].flatMap((value,i) =>
         modelRow.restraints[i] ? [[dofLabels[i],formatted(value*1000,6) + (i < 3 ? ' mm' : ' mrad')]] : []);
       groups.push(inspectGroup('Prescribed support motion',prescribed));
     }
   } else {
-    if (row && state.mode === 'structural') {
+    if (row && state.mode !== 'hydraulic') {
       groups.push(inspectGroup('Nominal stress · MPa', [
         ['Peak bending', formatted(row.maxBendingStress/1e6,5)], ['Hoop', formatted(row.hoopStress/1e6,5)],
         ['Longitudinal pressure', formatted(row.longitudinalPressureStress/1e6,5)],
@@ -314,7 +374,7 @@ function renderInspector() {
         ['Head loss', formatted(row.headLoss,5)+' m'], ['Regime', row.regime]
       ]));
     }
-    if (row && state.mode === 'structural') {
+    if (row && state.mode !== 'hydraulic') {
       groups.push(inspectGroup('Peak bending location', [
         ['From ' + modelRow.from,formatted(row.maxBendingStation * row.length,5) + ' m'],
         ['Member length',formatted(row.length,5) + ' m']
@@ -326,7 +386,7 @@ function renderInspector() {
       ['Wall thickness', formatted(section.wallThickness*1e3,5) + ' mm']
     ]));
   }
-  if (row && state.mode === 'structural') {
+  if (row && state.mode !== 'hydraulic') {
     const extra = element('details','inspect-extra');
     extra.append(element('summary','',node ? 'Rotations and moments' : 'Local end actions'));
     if (node) {
@@ -343,6 +403,14 @@ function renderInspector() {
       }
     }
     groups.push(extra);
+  }
+  if (state.mode === 'code' && state.code) {
+    const mine = state.code.checks.flatMap(c => {
+      const rows = c.rows.filter(r => { const t = codeLocation(r); return t?.type === type && t.id === id; });
+      const worst = extreme(rows, r => r.ratio);
+      return worst ? [[c.id, formatted(worst.ratio,3) + (worst.pass ? ' · pass' : ' · FAIL')]] : [];
+    });
+    if (mine.length) groups.splice(1, 0, inspectGroup('Code check · worst ratio here', mine));
   }
   el('inspector').replaceChildren(...groups);
 }
@@ -364,12 +432,53 @@ function tableDefinition() {
     ['Reaction · kN', n => norm(n.reactionForce)/1e3]];
 }
 
+function renderCodeTable(table) {
+  const head = element('thead');
+  const headerRow = element('tr');
+  for (const title of ['Check','Location','Value','Allowable','Ratio','Result']) {
+    const cell = element('th','',title);
+    cell.scope = 'col';
+    headerRow.append(cell);
+  }
+  head.append(headerRow);
+  const body = element('tbody');
+  const rows = (state.code?.checks ?? []).flatMap(c => c.rows.map(r => ({check:c, row:r})))
+    .sort((a, b) => b.row.ratio - a.row.ratio).slice(0, 300);
+  for (const {check, row} of rows) {
+    const target = codeLocation(row);
+    const selected = target && state.selected.type === target.type && state.selected.id === target.id;
+    const item = element('tr', (selected ? 'is-selected ' : '') + (row.pass ? '' : 'is-failing'));
+    const thickness = check.type === 'pressure';
+    const value = v => thickness ? formatted(v*1e3,4) + ' mm' : formatted(v/1e6,4) + ' MPa';
+    const first = element('td');
+    const button = element('button', 'row-select', check.id);
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Inspect ' + row.location);
+    first.append(button);
+    item.append(first, element('td','',row.location), element('td','',value(row.stress)), element('td','',value(row.allowable)),
+      element('td','',formatted(row.ratio,3)), element('td','',row.pass ? 'Pass' : 'FAIL'));
+    if (target) item.addEventListener('click', () => setSelection(target));
+    body.append(item);
+  }
+  if (!rows.length) {
+    const empty = element('td','empty', state.codeError || 'No code check rows.');
+    empty.colSpan = 6;
+    const tr = element('tr');
+    tr.append(empty);
+    body.append(tr);
+  }
+  table.replaceChildren(head, body);
+  el('results-detail').textContent = 'ASME B31.3 · all checks, highest ratio first';
+}
+
 function renderTable() {
   const table = el('results-table');
+  el('table-controls').hidden = state.mode === 'code';
+  if (state.mode === 'code') { renderCodeTable(table); return; }
   const columns = tableDefinition();
   const result = results();
   const member = state.kind === 'member';
-  const rows = (member ? result?.members : result?.nodes) ?? [];
+  const rows = (member ? userMembers(result?.members) : userNodes(result?.nodes)) ?? [];
   const head = element('thead');
   const headerRow = element('tr');
   for (const title of [member ? 'Member' : 'Node', ...columns.map(([name]) => name)]) {
@@ -404,6 +513,7 @@ function renderTable() {
   }
   table.replaceChildren(head,body);
   el('results-detail').textContent = state.mode === 'structural' ? currentCase().name : 'Steady flow';
+  el('table-controls').hidden = false;
 }
 
 function setPressed(selector, property, value) {
@@ -413,7 +523,8 @@ function setPressed(selector, property, value) {
 }
 
 function renderSelection() {
-  const {model,structural,hydraulic,mode,view,selected} = state;
+  const {model,structural,hydraulic,view,selected} = state;
+  const mode = state.mode === 'code' ? 'structural' : state.mode;
   renderViewport(el('viewport'),{model,structural,hydraulic,mode,view,selected,onSelect:setSelection});
   renderInspector();
   setPressed('[data-kind]', 'kind', state.kind);
@@ -428,15 +539,16 @@ function render() {
   setPressed('[data-mode]', 'mode', state.mode);
   setPressed('[data-view]', 'view', state.view);
   renderMetrics();
-  el('model-method').textContent = state.mode === 'structural'
-    ? 'Straight members · rigid joints · nominal stresses' : 'Steady liquid · single-source tree';
+  el('model-method').textContent = {structural: 'Beams with bend flexibility · contact supports · nominal stresses',
+    hydraulic: 'Steady liquid · single-source tree', code: 'ASME B31.3 · Appendix D SIFs · ' + currentCase().name}[state.mode];
   const balanceFailed = state.structural?.equilibrium?.withinTolerance === false;
   const equilibriumWarning = balanceFailed ? 'Global force or moment balance exceeds numerical tolerance. Review the residuals in the calculation report.' : '';
-  const message = state.mode === 'structural' ? (state.structuralError || equilibriumWarning) : state.hydraulicError;
+  const message = state.mode === 'structural' ? (state.structuralError || equilibriumWarning)
+    : state.mode === 'code' ? state.codeError : state.hydraulicError;
   el('analysis-status').textContent = message;
   el('analysis-status').hidden = !message;
-  const warnings = (state.mode === 'hydraulic' ? state.hydraulic?.warnings : state.structural?.warnings) ?? [];
-  const noun = state.mode === 'hydraulic' ? 'hydraulic' : 'structural';
+  const warnings = (state.mode === 'hydraulic' ? state.hydraulic?.warnings : state.mode === 'code' ? state.code?.warnings : state.structural?.warnings) ?? [];
+  const noun = {hydraulic: 'hydraulic', structural: 'structural', code: 'code check'}[state.mode];
   const details = el('analysis-advisories');
   details.hidden = !warnings.length;
   details.querySelector('summary').textContent = warnings.length + ' ' + noun + (warnings.length === 1 ? ' advisory' : ' advisories');
@@ -506,8 +618,8 @@ el('export-epanet').addEventListener('click', () => {
 el('export-report').addEventListener('click', () => {
   try {
     const report = makeReport(state.model,state.caseId,state.structural,state.hydraulic, {
-      structural:state.structuralError, hydraulic:state.hydraulicError
-    });
+      structural:state.structuralError, hydraulic:state.hydraulicError, code:state.codeError
+    }, state.code);
     download(report, 'text/html;charset=utf-8', filename() + '-report.html');
   } catch (error) { showNotice('Report export failed. ' + error.message); }
 });

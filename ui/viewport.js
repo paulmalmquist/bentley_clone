@@ -314,9 +314,10 @@ function draw(container, viewer) {
   for (const {node, x, y} of points.values()) {
     const p = { x, y };
     const chosen = selected?.type === 'node' && selected.id === node.id;
-    const restrained = node.restraints.some(Boolean);
+    const restrained = node.restraints.some(Boolean) || Boolean(node.supports?.length);
     const spring = node.springs?.some(k => k > 0);
-    const description = (restrained ? (node.restraints.every(Boolean) ? ', fixed' : ', restrained') : '') + (spring ? ', spring supported' : '');
+    const description = (restrained ? (node.restraints.every(Boolean) ? ', fixed' : node.supports ? ', directional support' : ', restrained') : '') +
+      (spring ? ', spring supported' : '') + (node.bend ? ', bend' : '') + (node.fitting ? ', ' + node.fitting.type : '');
     const g = interactive(root, 'node', node.id, 'Node ' + node.id + description, onSelect);
     g.setAttribute('aria-pressed', chosen);
     if (restrained) drawSupport(g, p, node.restraints.every(Boolean));

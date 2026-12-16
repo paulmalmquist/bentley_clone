@@ -111,3 +111,7 @@ button.metric .metric-detail::after{content:" ↗";color:#517869}
 
 #model-method{font-size:11px;line-height:1.35}
 @media(max-width:980px){.model-panel .title-with-note{display:block}.model-panel .title-with-note .subtle{display:block;margin-top:2px}}
+.metrics:has(> :nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+.metric.is-failing{border-color:#b3261e;box-shadow:inset 0 3px 0 #b3261e}
+.metric.is-failing .metric-unit{color:#b3261e;font-weight:600}
+#results-table tr.is-failing td{color:#b3261e;font-weight:600}

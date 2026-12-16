@@ -347,9 +347,21 @@ export function openModelEditor(model, onSave) {
         numberField('Poisson ratio', row, 'poissonRatio'), numberField('Density (kg/m³)', row, 'density'),
         numberField('Thermal expansion (1/K)', row, 'thermalExpansion')));
     } else {
+      // With a design basis the case carries a metal temperature; ΔT follows from the installation temperature.
+      const install = draft.design?.installTemperature;
+      let temperatureField;
+      if (Number.isFinite(install)) {
+        if (!Number.isFinite(row.temperature)) row.temperature = install + row.deltaTemperature;
+        temperatureField = numberField('Metal temperature (°C)', row, 'temperature');
+        temperatureField.querySelector('input').addEventListener('input', () => {
+          row.deltaTemperature = Number.isFinite(row.temperature) ? row.temperature - install : null;
+        });
+      } else {
+        temperatureField = numberField('Temperature change (K)', row, 'deltaTemperature');
+      }
       panel.append(textField('Case name', row, 'name'), sectionTitle('Operating conditions'), grid(
         numberField('Contents density (kg/m³)', row, 'fluidDensity'),
-        numberField('Temperature change (K)', row, 'deltaTemperature'), numberField('Gauge pressure (kPa)', row, 'pressure', 0.001)));
+        temperatureField, numberField('Gauge pressure (kPa)', row, 'pressure', 0.001)));
       panel.append(sectionTitle('Acceleration'), vector('Gravity', row.gravity, 'm/s²'));
       panel.append(sectionTitle('Nodal loads'));
       repeatRows(panel, row.nodalLoads, 'nodal load', () => ({

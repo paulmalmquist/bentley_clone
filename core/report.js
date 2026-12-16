@@ -1,4 +1,4 @@
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 function escape(value) {
   const chars = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -45,13 +45,41 @@ function hydraulicTables(result) {
     (warnings ? '<ul>'+warnings+'</ul>' : '')+nodes+'<h3>Pipe flows and losses</h3>'+pipes;
 }
 
+const CHECK_NAMES = { sustained: 'Sustained (320.2)', expansion: 'Displacement stress range (319.4.4)',
+  occasional: 'Occasional (302.3.6)', pressure: 'Pressure design thickness (304.1.2)' };
+
+function codeTables(code) {
+  const pressure = c => c.type === 'pressure';
+  const summary = table(['Check','Type','Governing location','Value','Allowable','Ratio','Result'],
+    code.checks.map(c => {
+      const g = c.governing;
+      const unit = pressure(c) ? v => num(v*1000)+' mm' : v => num(v/1e6)+' MPa';
+      return [c.id, CHECK_NAMES[c.type], g ? g.location : '—', g ? unit(g.stress) : '—', g ? unit(g.allowable) : '—',
+        g ? num(g.ratio) : '—', c.passed ? 'Pass' : 'FAIL'];
+    }));
+  const detail = code.checks.map(c => {
+    const rows = [...c.rows].sort((a, b) => b.ratio - a.ratio);
+    const body = pressure(c)
+      ? table(['Section','Required t + c (mm)','Available T(1−tol) (mm)','S (MPa)','Ratio','Result'],
+        rows.map(r => [r.location, num(r.stress*1000), num(r.allowable*1000), num(r.details.S/1e6), num(r.ratio), r.pass ? 'Pass' : 'FAIL']))
+      : table(['Location','i_i','i_o','M_i (N·m)','M_o (N·m)','M_t (N·m)','Stress (MPa)','Allowable (MPa)','Ratio','Result'],
+        rows.map(r => [r.location, num(r.details.ii), num(r.details.io), num(r.details.Mi), num(r.details.Mo), num(r.details.Mt),
+          num(r.stress/1e6), num(r.allowable/1e6), num(r.ratio), r.pass ? 'Pass' : 'FAIL']));
+    return '<h3>'+escape(c.id)+' · '+escape(CHECK_NAMES[c.type])+'</h3>'+body;
+  }).join('');
+  const warnings = code.warnings.map(w => '<li>'+escape(w)+'</li>').join('');
+  return '<p><strong>'+(code.passed ? 'All checks pass.' : 'One or more checks fail.')+'</strong> ASME B31.3, SIFs from Appendix D. '+
+    'Library allowables cover −254 to 38 °C only; confirm values and edition with the responsible engineer.</p>'+
+    (warnings ? '<ul>'+warnings+'</ul>' : '')+summary+detail;
+}
+
 // The complete SI input and output travel with the report for independent review.
-export function makeReport(model, caseId, structural, hydraulic, errors = {}) {
+export function makeReport(model, caseId, structural, hydraulic, errors = {}, code = null) {
   const c = model.cases.find(c => c.id === caseId);
   if (!c) throw new Error('Choose an existing load case for the report.');
   if (structural && structural.caseId !== caseId) throw new Error('The solved load case differs from the requested report.');
   const block = (value, fn, reason) => value ? fn(value) : '<p>'+escape(reason)+'</p>';
-  const snapshot = {version:VERSION,caseId,model,structural:structural??null,hydraulic:hydraulic??null,errors};
+  const snapshot = {version:VERSION,caseId,model,structural:structural??null,hydraulic:hydraulic??null,codeCheck:code??null,errors};
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(model.name)} · Pipework analysis</title><style>
 *{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;margin:3rem auto;padding:0 1.4rem;max-width:76rem;color:#142f37}header{border-top:5px solid #126458;border-bottom:1px solid #a5b8b3;padding:1rem 0}h1{line-height:1.13;font-size:2rem}h2{margin:2.3rem 0 .5rem}h3{font-size:1rem;margin:1.5rem 0 .3rem}.scroll{overflow-x:auto}table{font:13px/1.5 ui-monospace,monospace;border-collapse:collapse;width:100%}th,td{padding:.45rem .6rem;border-bottom:1px solid #d5dfdb;text-align:right}th{background:#edf3f0}td:first-child,th:first-child{text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}summary{cursor:pointer}@media print{body{margin:0;max-width:none}.scroll{overflow:visible}h2,h3{break-after:avoid}tr{break-inside:avoid}details{display:none}}</style>
@@ -59,8 +87,9 @@ export function makeReport(model, caseId, structural, hydraulic, errors = {}) {
 <h2>Structural case · ${escape(c.name)}</h2>
 <p>Gravity [${c.gravity.map(num).join(', ')}] m/s² · contents ${num(c.fluidDensity)} kg/m³ · temperature change ${num(c.deltaTemperature)} K · differential wall pressure ${num(c.pressure/1000)} kPa.</p>
 ${block(structural,structuralTables,errors.structural || 'Structural results unavailable for this report.')}
+${model.design ? '<h2>ASME B31.3 code check</h2>'+block(code,codeTables,errors.code || 'Code check unavailable for this report.') : ''}
 <h2>Steady hydraulics</h2>
 ${block(hydraulic,hydraulicTables,errors.hydraulic || (model.hydraulics?'Hydraulic results unavailable for this report.':'Hydraulic boundary conditions were omitted.'))}
-<h2>Interpretation</h2><p>Structural members are straight linear-elastic beams with rigid joints and fixed restraints or bilateral ground springs. Prescribed support movements apply on fixed axes. Pressure contributes only to the nominal hoop and closed-end longitudinal stress estimates; it does not enter reactions or movement. Hydraulic pressures are calculated independently. Nodal translations exclude interior deflection between nodes. These results support engineering evaluation. Code allowables, fitting stress intensification, pressure thrust, dynamic loads and design approval are outside this analysis.</p>
+<h2>Interpretation</h2><p>Structural members are linear-elastic beams with rigid joints; bends are arcs of straight segments with the Appendix D flexibility factor. Supports are fixed restraints, bilateral ground springs, or directional supports with optional one-way action, gaps and Coulomb friction, solved by contact iteration. Prescribed support movements apply on fixed axes. Pressure enters the hoop and closed-end longitudinal stresses and, when the design block requests it, axial pressure elongation; thrust at unbalanced ends is not applied. Hydraulic pressures are calculated independently. Nodal translations exclude interior deflection between nodes. Where a design block is present, ASME B31.3 checks use Appendix D stress intensification and the stated allowables. Dynamic loads, nozzle and flange checks, and design approval are outside this analysis.</p>
 <details><summary>Complete model and full-precision results (SI JSON)</summary><pre>${escape(JSON.stringify(snapshot,null,2))}</pre></details></html>`;
 }
