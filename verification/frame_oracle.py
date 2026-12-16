@@ -60,9 +60,13 @@ def solve(model, case_id):
     F = np.zeros(n)
     g = np.array(lc["gravity"], float)
     elems = []
+    degree = np.zeros(len(nodes), dtype=int)
+    point_loads = np.zeros((len(nodes), 6))
     for m in model["members"]:
         s = secs[m["section"]]
         i, j = idx[m["from"]], idx[m["to"]]
+        degree[i] += 1
+        degree[j] += 1
         pa = np.array([nodes[i][k] for k in "xyz"], float)
         pb = np.array([nodes[j][k] for k in "xyz"], float)
         L, lam = local_axes(pa, pb)
@@ -91,7 +95,9 @@ def solve(model, case_id):
         elems.append((m["id"], dofs, T, kl, fl, q, L, do, I))
     for ld in lc["nodalLoads"]:
         o = 6 * idx[ld["node"]]
-        F[o:o + 6] += np.array(ld["force"] + ld["moment"], float)
+        applied = np.array(ld["force"] + ld["moment"], float)
+        F[o:o + 6] += applied
+        point_loads[o // 6] += applied
     springs = np.zeros(n)
     fixed = np.zeros(n, bool)
     for i, nd in enumerate(nodes):
@@ -113,9 +119,24 @@ def solve(model, case_id):
         o = 6 * i
         out_nodes.append({"id": nd["id"], "translation": u[o:o + 3].tolist(), "rotation": u[o + 3:o + 6].tolist(),
                           "reactionForce": R[o:o + 3].tolist(), "reactionMoment": R[o + 3:o + 6].tolist()})
+    def free_tip(node):
+        dofs = slice(6*node, 6*node+6)
+        return degree[node] == 1 and fr[dofs].all() and not springs[dofs].any()
+
     out_members = []
     for (mid, dofs, T, kl, fl, q, L, do, I) in elems:
         p = kl @ (T @ u[dofs]) - fl  # local end actions on the member
+        # At a free terminal node its applied load is the exact member-end action.
+        # Use statics there instead of differencing large stiffness-displacement
+        # terms to recover a tiny bending moment on a moving, unloaded free branch.
+        i, j = dofs[0] // 6, dofs[6] // 6
+        if free_tip(i):
+            p[:6] = T[:6, :6] @ point_loads[i]
+        elif free_tip(j):
+            force, couple = (T[6:, 6:] @ point_loads[j]).reshape(2, 3)
+            arm = np.array([L, 0., 0.])
+            p[:3] = -force - q * L
+            p[3:6] = -couple - np.cross(arm, force + q * L / 2)
         xs = np.linspace(0.0, L, 4001)
         # Moment about the cut at x of everything acting on the free body [0, x]:
         # start couple, start force with arm (-x, 0, 0), and the distributed load.
