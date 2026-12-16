@@ -19,7 +19,7 @@ export function checkEquilibrium(model, loadCase, nodeResults) {
     const middle = {x:a.x+(b.x-a.x)/2,y:a.y+(b.y-a.y)/2,z:a.z+(b.z-a.z)/2};
     const bore = s.outerDiameter-2*s.wallThickness;
     const metalArea = Math.PI*s.wallThickness*(s.outerDiameter-s.wallThickness);
-    const mass = length*(s.density*metalArea+loadCase.fluidDensity*Math.PI*bore*bore/4);
+    const mass = length*(s.density*metalArea+loadCase.fluidDensity*Math.PI*bore*bore/4)*(member.weightScale ?? 1);
     add(middle,loadCase.gravity.map(g=>mass*g),[0,0,0]);
   }
   for (const n of nodeResults) add(nodes.get(n.id),n.reactionForce,n.reactionMoment);

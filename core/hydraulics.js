@@ -1,4 +1,5 @@
 import { validateModel } from './model.js';
+import { assertSupportedMembers } from './flex-scope.js';
 
 const GRAVITY = 9.80665; // m/s²
 
@@ -87,6 +88,7 @@ export function solveHydraulics(model) {
   validateModel(model);
   const data = model.hydraulics;
   checkProperties(data);
+  assertSupportedMembers(model, 'Hydraulic analysis');
   const nodes = new Map(model.nodes.map(node => [node.id, node]));
   const sections = new Map(model.sections.map(section => [section.id, section]));
   const demands = readValues(data.demands, 'node', 'flow', 'Demand');

@@ -1,4 +1,7 @@
-// Shared input contract. All dimensions, loads and material properties use SI.
+// Shared input contract. All dimensions, loads and material properties use SI; temperatures in °C.
+import { MATERIALS } from './materials.js';
+import { FITTING_TYPES } from './fittings.js';
+
 const MAX_NODES = 100;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/u;
 
@@ -90,9 +93,91 @@ function checkNode(node, path) {
       if (node.springs[i] > 0 && node.restraints[i]) fail(springPath, 'spring conflicts with a fixed restraint on this DOF');
     }
   }
+  if (Object.hasOwn(node, 'bend')) {
+    const bend = node.bend, p = `${path}.bend`;
+    record(bend, p, ['radius'], ['segments', 'flangedEnds', 'thickness']);
+    positive(bend.radius, `${p}.radius`);
+    if (Object.hasOwn(bend, 'segments') && !(Number.isInteger(bend.segments) && bend.segments >= 2 && bend.segments <= 36)) {
+      fail(`${p}.segments`, 'expected an integer from 2 to 36');
+    }
+    if (Object.hasOwn(bend, 'flangedEnds') && ![0, 1, 2].includes(bend.flangedEnds)) fail(`${p}.flangedEnds`, 'expected 0, 1 or 2');
+    if (Object.hasOwn(bend, 'thickness')) positive(bend.thickness, `${p}.thickness`);
+  }
+  if (Object.hasOwn(node, 'fitting')) {
+    const f = node.fitting, p = `${path}.fitting`;
+    record(f, p, ['type'], ['padThickness', 'mismatch', 'coneAngle']);
+    if (!FITTING_TYPES.includes(f.type)) fail(`${p}.type`, `expected one of ${FITTING_TYPES.join(', ')}`);
+    for (const key of ['padThickness', 'mismatch']) if (Object.hasOwn(f, key)) nonnegative(f[key], `${p}.${key}`);
+    if (f.type === 'reducer' || Object.hasOwn(f, 'coneAngle')) {
+      finite(f.coneAngle, `${p}.coneAngle`);
+      if (!(f.coneAngle > 0 && f.coneAngle <= 60)) fail(`${p}.coneAngle`, 'expected a cone angle above 0 and at most 60 degrees');
+    }
+  }
+  if (Object.hasOwn(node, 'supports')) {
+    array(node.supports, `${path}.supports`, 1, 6);
+    if (node.restraints.some(Boolean) || node.springs?.some(k => k > 0)) {
+      fail(`${path}.supports`, 'a node with directional supports cannot also have fixed restraints or ground springs');
+    }
+    for (const [i, support] of node.supports.entries()) {
+      const p = `${path}.supports[${i}]`;
+      record(support, p, ['direction'], ['oneWay', 'gap', 'friction', 'stiffness']);
+      vector(support.direction, `${p}.direction`);
+      if (!(Math.hypot(...support.direction) > 0)) fail(`${p}.direction`, 'must be a nonzero vector');
+      if (Object.hasOwn(support, 'oneWay') && typeof support.oneWay !== 'boolean') fail(`${p}.oneWay`, 'expected true or false');
+      for (const key of ['gap', 'friction']) if (Object.hasOwn(support, key)) nonnegative(support[key], `${p}.${key}`);
+      if (Object.hasOwn(support, 'stiffness')) positive(support.stiffness, `${p}.stiffness`);
+    }
+  }
 }
 
 const sectionFields = ['outerDiameter', 'wallThickness', 'youngModulus', 'poissonRatio', 'density', 'thermalExpansion'];
+
+function checkFlexibleAssembly(assembly, path) {
+  const textLimits = { manufacturer: 160, partNumber: 160, datasheet: 1024, revision: 160 };
+  const quantities = ['installationLength', 'axialStiffness', 'lateralStiffness', 'angularStiffness', 'effectiveArea'];
+  record(assembly, path, ['kind'], [...Object.keys(textLimits), ...quantities, 'restraint', 'axialTravelRange']);
+  if (!['bellows', 'hose'].includes(assembly.kind)) fail(`${path}.kind`, 'expected bellows or hose');
+  for (const [key, limit] of Object.entries(textLimits)) {
+    if (Object.hasOwn(assembly, key)) label(assembly[key], `${path}.${key}`, limit);
+  }
+  // Omit an unknown supplier value. Zero must never become an inferred catalogue rate.
+  for (const key of quantities) {
+    if (Object.hasOwn(assembly, key)) positive(assembly[key], `${path}.${key}`);
+  }
+  if (Object.hasOwn(assembly, 'axialTravelRange')) {
+    const rangePath = `${path}.axialTravelRange`;
+    array(assembly.axialTravelRange, rangePath, 2, 2);
+    const [min, max] = assembly.axialTravelRange;
+    finite(min, `${rangePath}[0]`);
+    finite(max, `${rangePath}[1]`);
+    if (min > 0 || max < 0 || min >= max) {
+      fail(rangePath, 'minimum and maximum travel must include zero and have positive span');
+    }
+  }
+  if (Object.hasOwn(assembly, 'restraint') && !['unrestrained', 'tied', 'unknown'].includes(assembly.restraint)) {
+    fail(`${path}.restraint`, 'expected unrestrained, tied or unknown');
+  }
+}
+
+function table(rows, path) {
+  array(rows, path, 2, 200);
+  for (const [i, row] of rows.entries()) {
+    array(row, `${path}[${i}]`, 2, 2);
+    finite(row[0], `${path}[${i}][0]`);
+    finite(row[1], `${path}[${i}][1]`);
+    if (i && !(row[0] > rows[i - 1][0])) fail(`${path}[${i}][0]`, 'temperatures must increase');
+  }
+}
+
+function checkMaterial(material, path) {
+  if (Object.hasOwn(material, 'base') && !Object.hasOwn(MATERIALS, material.base)) {
+    fail(`${path}.base`, `unknown library material "${material.base}"`);
+  }
+  if (Object.hasOwn(material, 'name')) label(material.name, `${path}.name`, 160);
+  for (const key of ['modulus', 'thermalStrain', 'allowable']) if (Object.hasOwn(material, key)) table(material[key], `${path}.${key}`);
+  if (Object.hasOwn(material, 'minTemperature')) finite(material.minTemperature, `${path}.minTemperature`);
+  if (!material.base && !material.allowable) fail(path, 'a material without a library base needs an allowable stress table');
+}
 
 function checkSection(section, path) {
   for (const key of ['outerDiameter', 'wallThickness', 'youngModulus', 'density']) positive(section[key], `${path}.${key}`);
@@ -100,6 +185,59 @@ function checkSection(section, path) {
   finite(section.poissonRatio, `${path}.poissonRatio`);
   if (section.poissonRatio <= -1 || section.poissonRatio >= 0.5) fail(`${path}.poissonRatio`, 'must be between −1 and 0.5 (exclusive)');
   finite(section.thermalExpansion, `${path}.thermalExpansion`);
+  if (Object.hasOwn(section, 'corrosionAllowance')) {
+    nonnegative(section.corrosionAllowance, `${path}.corrosionAllowance`);
+    if (section.corrosionAllowance >= section.wallThickness) fail(`${path}.corrosionAllowance`, 'must be less than the wall thickness');
+  }
+  if (Object.hasOwn(section, 'millTolerance')) {
+    finite(section.millTolerance, `${path}.millTolerance`);
+    if (!(section.millTolerance >= 0 && section.millTolerance < 0.5)) fail(`${path}.millTolerance`, 'expected a fraction from 0 to below 0.5');
+  }
+  for (const key of ['jointFactor', 'weldStrengthFactor']) {
+    if (Object.hasOwn(section, key)) {
+      finite(section[key], `${path}.${key}`);
+      if (!(section[key] > 0 && section[key] <= 1)) fail(`${path}.${key}`, 'expected a factor above 0 and at most 1');
+    }
+  }
+}
+
+const CHECK_FIELDS = {
+  sustained: [['case'], ['temperature']],
+  expansion: [['cases', 'cycles'], ['sustained']],
+  occasional: [['sustained', 'occasional'], ['temperature']],
+  pressure: [['case'], ['temperature']],
+};
+
+function checkDesign(design, path, cases) {
+  record(design, path, ['code', 'installTemperature', 'checks'],
+    ['pressureStiffening', 'pressureElongation', 'sustainedIndices', 'liberalAllowable', 'fm']);
+  if (design.code !== 'B31.3') fail(`${path}.code`, 'expected "B31.3"');
+  finite(design.installTemperature, `${path}.installTemperature`);
+  for (const key of ['pressureStiffening', 'pressureElongation', 'sustainedIndices', 'liberalAllowable']) {
+    if (Object.hasOwn(design, key) && typeof design[key] !== 'boolean') fail(`${path}.${key}`, 'expected true or false');
+  }
+  if (Object.hasOwn(design, 'fm') && ![1, 1.2].includes(design.fm)) fail(`${path}.fm`, 'expected 1.0 or 1.2');
+  array(design.checks, `${path}.checks`, 0, 500);
+  const ids = new Set();
+  for (const [i, check] of design.checks.entries()) {
+    const p = `${path}.checks[${i}]`;
+    if (!check || typeof check !== 'object' || !Object.hasOwn(CHECK_FIELDS, check.type)) {
+      fail(`${p}.type`, `expected one of ${Object.keys(CHECK_FIELDS).join(', ')}`);
+    }
+    const [required, optional] = CHECK_FIELDS[check.type];
+    record(check, p, ['id', 'type', ...required], optional);
+    identifier(check.id, `${p}.id`);
+    if (ids.has(check.id)) fail(`${p}.id`, `duplicate ID "${check.id}"`);
+    ids.add(check.id);
+    for (const key of ['case', 'sustained', 'occasional']) if (Object.hasOwn(check, key)) foreignKey(check[key], `${p}.${key}`, cases);
+    if (Object.hasOwn(check, 'temperature')) finite(check.temperature, `${p}.temperature`);
+    if (check.type === 'expansion') {
+      array(check.cases, `${p}.cases`, 2, 2);
+      check.cases.forEach((id, j) => foreignKey(id, `${p}.cases[${j}]`, cases));
+      if (check.cases[0] === check.cases[1]) fail(`${p}.cases`, 'a range needs two different cases');
+      positive(check.cycles, `${p}.cycles`);
+    }
+  }
 }
 
 function checkSupportMotions(motions, path, nodes) {
@@ -145,11 +283,20 @@ function checkHydraulicFields(values, nodes, members) {
 }
 
 export function validateModel(model) {
-  record(model, 'model', ['schemaVersion', 'name', 'nodes', 'sections', 'members', 'cases'], ['hydraulics']);
+  record(model, 'model', ['schemaVersion', 'name', 'nodes', 'sections', 'members', 'cases'], ['hydraulics', 'design', 'materials']);
   if (model.schemaVersion !== 1) fail('schemaVersion', 'expected version 1');
   label(model.name, 'name', 160);
-  const nodes = entityList(model.nodes, 'nodes', MAX_NODES, ['x', 'y', 'z', 'restraints'], checkNode, ['springs']);
-  const sections = entityList(model.sections, 'sections', 500, sectionFields, checkSection);
+  const nodes = entityList(model.nodes, 'nodes', MAX_NODES, ['x', 'y', 'z', 'restraints'], checkNode, ['springs', 'bend', 'fitting', 'supports']);
+  const materials = Object.hasOwn(model, 'materials')
+    ? entityList(model.materials, 'materials', 100, [], checkMaterial, ['base', 'name', 'density', 'poissonRatio', 'minTemperature', 'modulus', 'thermalStrain', 'allowable'])
+    : new Map();
+  const sections = entityList(model.sections, 'sections', 500, sectionFields, (section, path) => {
+    checkSection(section, path);
+    if (Object.hasOwn(section, 'material') && !materials.has(section.material) && !Object.hasOwn(MATERIALS, section.material)) {
+      identifier(section.material, `${path}.material`);
+      fail(`${path}.material`, `unknown material "${section.material}"`);
+    }
+  }, ['material', 'corrosionAllowance', 'millTolerance', 'jointFactor', 'weldStrengthFactor']);
 
   const connectedNodes = new Set();
   const pairs = new Set();
@@ -157,6 +304,7 @@ export function validateModel(model) {
     foreignKey(member.from, `${path}.from`, nodes);
     foreignKey(member.to, `${path}.to`, nodes);
     foreignKey(member.section, `${path}.section`, sections);
+    if (Object.hasOwn(member, 'flexibleAssembly')) checkFlexibleAssembly(member.flexibleAssembly, `${path}.flexibleAssembly`);
     const a = nodes.get(member.from);
     const b = nodes.get(member.to);
     const length = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -166,12 +314,13 @@ export function validateModel(model) {
     pairs.add(pair);
     connectedNodes.add(a.id);
     connectedNodes.add(b.id);
-  });
+  }, ['flexibleAssembly']);
   for (const id of nodes.keys()) {
     if (!connectedNodes.has(id)) fail('nodes', `node "${id}" has no attached member`);
   }
 
-  entityList(model.cases, 'cases', 256, ['name', 'gravity', 'fluidDensity', 'deltaTemperature', 'pressure', 'nodalLoads'], (loadCase, path) => {
+  const install = model.design?.installTemperature;
+  const cases = entityList(model.cases, 'cases', 256, ['name', 'gravity', 'fluidDensity', 'deltaTemperature', 'pressure', 'nodalLoads'], (loadCase, path) => {
     label(loadCase.name, `${path}.name`, 160);
     vector(loadCase.gravity, `${path}.gravity`);
     nonnegative(loadCase.fluidDensity, `${path}.fluidDensity`);
@@ -189,7 +338,16 @@ export function validateModel(model) {
       vector(load.moment, `${itemPath}.moment`);
     }
     if (Object.hasOwn(loadCase, 'supportMotions')) checkSupportMotions(loadCase.supportMotions, `${path}.supportMotions`, nodes);
-  }, ['supportMotions']);
+    if (Object.hasOwn(loadCase, 'temperature')) {
+      finite(loadCase.temperature, `${path}.temperature`);
+      if (!Number.isFinite(install)) fail(`${path}.temperature`, 'a metal temperature needs design.installTemperature');
+      const expected = loadCase.temperature - install;
+      if (Math.abs(loadCase.deltaTemperature - expected) > 1e-9 * Math.max(1, Math.abs(expected))) {
+        fail(`${path}.deltaTemperature`, `must equal temperature − installTemperature (${expected} K)`);
+      }
+    }
+  }, ['supportMotions', 'temperature']);
+  if (Object.hasOwn(model, 'design')) checkDesign(model.design, 'design', cases);
   if (Object.hasOwn(model, 'hydraulics')) checkHydraulicFields(model.hydraulics, nodes, members);
   return model;
 }

@@ -32,6 +32,9 @@
         <option value="cooling-water">Cooling water header</option>
         <option value="cantilever">Cantilever benchmark</option>
         <option value="support-movement">Support movement benchmark</option>
+        <option value="flex-intake">Flexible assembly intake</option>
+        <option value="dry-fit-up">Dry axial fit-up fixture</option>
+        <option value="lox-feed">LOX feed line · B31.3</option>
       </select>
       <div class="side-section">
         <h2 class="section-label">Structural load cases</h2>
@@ -57,9 +60,22 @@
       <div class="mode-strip" role="group" aria-label="Analysis discipline">
         <button data-mode="structural" aria-pressed="true" type="button">Structural</button>
         <button data-mode="hydraulic" aria-pressed="false" type="button">Hydraulics</button>
+        <button data-mode="code" aria-pressed="false" type="button">Code check</button>
       </div>
       <div id="analysis-status" class="analysis-status" role="status" hidden></div>
-      <details id="hydraulic-warnings" class="analysis-status" hidden><summary></summary><ul></ul></details>
+      <details id="analysis-advisories" class="analysis-status" hidden><summary></summary><ul></ul></details>
+      <section id="flex-inventory" class="results-panel" aria-labelledby="flex-title" hidden>
+        <div class="panel-heading"><h2 id="flex-title">Flexible assembly supplier records</h2>
+          <div class="bench-actions">
+            <button type="button" class="button small" id="bench-sample" hidden>Use sample measurements</button>
+            <button type="button" class="button small" id="bench-open">Check bench record</button>
+          </div>
+          <input type="file" id="bench-file" accept="application/json,.json" hidden>
+        </div>
+        <p class="flex-note">These records document supplier inputs. Analyses require a supported representation for each assembly.</p>
+        <ul id="flex-list"></ul>
+        <div id="bench-result" role="status" hidden></div>
+      </section>
       <div class="metrics" id="metrics" aria-label="Analysis summary"></div>
       <section class="model-panel">
         <div class="panel-heading"><div class="title-with-note"><h2>Model view</h2><span id="model-method" class="subtle"></span></div>
@@ -84,6 +100,7 @@
         </div>
         <div class="table-scroll" tabindex="0" aria-label="Analysis results"><table id="results-table"></table></div>
       </section>
+      <section id="cycle-register" class="results-panel" aria-label="Expansion cycle register" hidden></section>
       <footer><span>Linear frame · Steady liquid flow</span><span>Engineering evaluation only</span></footer>
     </main>
   </div>

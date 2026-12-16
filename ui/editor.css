@@ -80,3 +80,5 @@
   .pipe-editor .pe-footer { flex-wrap: wrap; gap: .4rem; justify-content: end; }
   .pipe-editor .pe-error:not(:empty) { flex-basis: 100%; }
 }
+
+.pipe-editor .pe-springs[open] > .pe-grid { margin-top: .75rem; }

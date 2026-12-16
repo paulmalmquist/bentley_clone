@@ -6,6 +6,8 @@ const quantity = {
   mx_Nm:['nodes','reactionMoment',0], my_Nm:['nodes','reactionMoment',1], mz_Nm:['nodes','reactionMoment',2],
   bending_Pa:['members','maxBendingStress'], hoop_Pa:['members','hoopStress'],
   axialFrom_Pa:['members','axialStressFrom'], axialTo_Pa:['members','axialStressTo'], torsion_Pa:['members','maxTorsionalShear'],
+  fitDisplacement_m:['nodes','displacement'], fitReaction_N:['nodes','reaction'],
+  extension_m:['members','extension'], axialForce_N:['members','axialForce'],
   flow_m3s:['members','flow'], headLoss_m:['members','headLoss'],
   pressure_Pa:['nodes','pressure'], head_m:['nodes','hydraulicHead'],
 };
@@ -24,9 +26,10 @@ export function compareReference(reference, structural, hydraulic) {
     if (isHydraulic ? check.case !== undefined : typeof check.case !== 'string') throw new Error(where+' has an invalid load case assignment.');
     const result = isHydraulic ? hydraulic : structural.get(check.case);
     const [kind, field, axis] = quantity[check.quantity];
-    const row = result?.[kind].find(x => x.id === check.id);
+    const row = result?.[kind]?.find(x => x.id === check.id);
     if (!row) throw new Error(where+' could not match '+check.id+' to the requested analysis and case.');
-    const actual = axis === undefined ? row[field] : row[field][axis];
+    const actual = axis === undefined ? row[field] : row[field]?.[axis];
+    if (actual === undefined) throw new Error(where+' quantity '+check.quantity+' is unavailable for '+check.id+' in the requested analysis.');
     const error = Math.abs(actual-check.expected);
     const limit = check.absoluteTolerance+check.relativeTolerance*Math.abs(check.expected);
     if (![actual,error,limit].every(Number.isFinite)) throw new Error(where+' produced an out-of-range comparison.');

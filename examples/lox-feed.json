@@ -1,0 +1,395 @@
+{
+  "schemaVersion": 1,
+  "name": "LOX feed line (synthetic)",
+  "nodes": [
+    {
+      "id": "TANK",
+      "x": 0,
+      "y": 0,
+      "z": 5,
+      "restraints": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "id": "B1",
+      "x": 0,
+      "y": 0,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "bend": {
+        "radius": 0.0762
+      }
+    },
+    {
+      "id": "S1",
+      "x": 1.5,
+      "y": 0,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "supports": [
+        {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "oneWay": true,
+          "friction": 0.3
+        }
+      ]
+    },
+    {
+      "id": "TEE",
+      "x": 3,
+      "y": 0,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "fitting": {
+        "type": "weldingTee"
+      }
+    },
+    {
+      "id": "VALVE",
+      "x": 3,
+      "y": 1.5,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "supports": [
+        {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "oneWay": true,
+          "friction": 0.3
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "x": 4.5,
+      "y": 0,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "supports": [
+        {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "oneWay": true,
+          "friction": 0.3
+        },
+        {
+          "direction": [
+            1,
+            0,
+            0
+          ],
+          "gap": 0.003
+        }
+      ]
+    },
+    {
+      "id": "B2",
+      "x": 6,
+      "y": 0,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "bend": {
+        "radius": 0.0762
+      }
+    },
+    {
+      "id": "G1",
+      "x": 6,
+      "y": 1.5,
+      "z": 1,
+      "restraints": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "supports": [
+        {
+          "direction": [
+            0,
+            0,
+            1
+          ],
+          "oneWay": true,
+          "friction": 0.3
+        },
+        {
+          "direction": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "STAND",
+      "x": 6,
+      "y": 3,
+      "z": 1,
+      "restraints": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "P2",
+      "outerDiameter": 0.0603,
+      "wallThickness": 0.00277,
+      "youngModulus": 195000000000.0,
+      "poissonRatio": 0.29,
+      "density": 8000,
+      "thermalExpansion": 1.6e-05,
+      "material": "A312-TP304L",
+      "millTolerance": 0.125,
+      "corrosionAllowance": 0
+    },
+    {
+      "id": "P1",
+      "outerDiameter": 0.0334,
+      "wallThickness": 0.00277,
+      "youngModulus": 195000000000.0,
+      "poissonRatio": 0.29,
+      "density": 8000,
+      "thermalExpansion": 1.6e-05,
+      "material": "A312-TP304L",
+      "millTolerance": 0.125,
+      "corrosionAllowance": 0
+    }
+  ],
+  "members": [
+    {
+      "id": "M1",
+      "from": "TANK",
+      "to": "B1",
+      "section": "P2"
+    },
+    {
+      "id": "M2",
+      "from": "B1",
+      "to": "S1",
+      "section": "P2"
+    },
+    {
+      "id": "M3",
+      "from": "S1",
+      "to": "TEE",
+      "section": "P2"
+    },
+    {
+      "id": "M4",
+      "from": "TEE",
+      "to": "S2",
+      "section": "P2"
+    },
+    {
+      "id": "M5",
+      "from": "S2",
+      "to": "B2",
+      "section": "P2"
+    },
+    {
+      "id": "M6",
+      "from": "B2",
+      "to": "G1",
+      "section": "P2"
+    },
+    {
+      "id": "M7",
+      "from": "G1",
+      "to": "STAND",
+      "section": "P2"
+    },
+    {
+      "id": "V1",
+      "from": "TEE",
+      "to": "VALVE",
+      "section": "P1"
+    }
+  ],
+  "cases": [
+    {
+      "id": "SUS",
+      "name": "Sustained: LOX full, 1.4 MPa",
+      "gravity": [
+        0,
+        0,
+        -9.80665
+      ],
+      "fluidDensity": 1141,
+      "temperature": 21,
+      "deltaTemperature": 0,
+      "pressure": 1400000.0,
+      "nodalLoads": [
+        {
+          "node": "VALVE",
+          "force": [
+            0,
+            0,
+            -120
+          ],
+          "moment": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OPE",
+      "name": "Operating: LOX at \u2212183 \u00b0C, 1.4 MPa",
+      "gravity": [
+        0,
+        0,
+        -9.80665
+      ],
+      "fluidDensity": 1141,
+      "temperature": -183,
+      "deltaTemperature": -204,
+      "pressure": 1400000.0,
+      "nodalLoads": [
+        {
+          "node": "VALVE",
+          "force": [
+            0,
+            0,
+            -120
+          ],
+          "moment": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SURGE",
+      "name": "Occasional: 1.5 kN valve-closure surge at B2",
+      "gravity": [
+        0,
+        0,
+        0
+      ],
+      "fluidDensity": 0,
+      "temperature": 21,
+      "deltaTemperature": 0,
+      "pressure": 0,
+      "nodalLoads": [
+        {
+          "node": "B2",
+          "force": [
+            1500,
+            0,
+            0
+          ],
+          "moment": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ],
+  "design": {
+    "code": "B31.3",
+    "installTemperature": 21,
+    "checks": [
+      {
+        "id": "SUS-1",
+        "type": "sustained",
+        "case": "SUS",
+        "temperature": -183
+      },
+      {
+        "id": "EXP-1",
+        "type": "expansion",
+        "cases": [
+          "OPE",
+          "SUS"
+        ],
+        "cycles": 10000
+      },
+      {
+        "id": "OCC-1",
+        "type": "occasional",
+        "sustained": "SUS",
+        "occasional": "SURGE",
+        "temperature": -183
+      },
+      {
+        "id": "PRS-1",
+        "type": "pressure",
+        "case": "OPE"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "name": "Flexible assembly intake",
+  "nodes": [
+    {"id":"Left","x":0,"y":0,"z":0,"restraints":[true,true,true,true,true,true]},
+    {"id":"Middle","x":0.25,"y":0,"z":0,"restraints":[false,false,false,false,false,false]},
+    {"id":"Right","x":0.75,"y":0,"z":0,"restraints":[true,true,true,true,true,true]}
+  ],
+  "sections": [
+    {"id":"Fixture","outerDiameter":0.05,"wallThickness":0.002,"youngModulus":200000000000,"poissonRatio":0.3,"density":7850,"thermalExpansion":0.000012,"material":"A312-TP304L"}
+  ],
+  "members": [
+    {"id":"Joint","from":"Left","to":"Middle","section":"Fixture","flexibleAssembly":{
+      "kind":"bellows","manufacturer":"Illustrative supplier","partNumber":"Sample joint","datasheet":"Synthetic bench datasheet","revision":"B",
+      "installationLength":0.25,"axialStiffness":20000,"lateralStiffness":3000,"angularStiffness":120,"effectiveArea":0.001,"restraint":"unrestrained"
+    }},
+    {"id":"Hose","from":"Middle","to":"Right","section":"Fixture","flexibleAssembly":{"kind":"hose","manufacturer":"Illustrative supplier"}}
+  ],
+  "cases":[
+    {"id":"Rest","name":"Rest position","gravity":[0,0,0],"deltaTemperature":0,"fluidDensity":0,"pressure":0,"nodalLoads":[]},
+    {"id":"Short","name":"Short travel","gravity":[0,0,0],"deltaTemperature":0,"fluidDensity":0,"pressure":0,"nodalLoads":[],"supportMotions":[{"node":"Right","translation":[0.001,0,0],"rotation":[0,0,0]}]},
+    {"id":"Long","name":"Long travel","gravity":[0,0,0],"deltaTemperature":0,"fluidDensity":0,"pressure":0,"nodalLoads":[],"supportMotions":[{"node":"Right","translation":[0.003,0,0],"rotation":[0,0,0]}]}
+  ],
+  "design":{"code":"B31.3","installTemperature":20,"checks":[
+    {"id":"Short range","type":"expansion","cases":["Rest","Short"],"cycles":100},
+    {"id":"Long range","type":"expansion","cases":["Rest","Long"],"cycles":50}
+  ]}
+}

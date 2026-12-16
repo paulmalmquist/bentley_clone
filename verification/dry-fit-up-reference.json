@@ -1,0 +1,15 @@
+{
+  "source": "Hand calculation for PULL on the dry serial fixture. Both assemblies carry 30 N. Extensions are 30/20000 m and 30/10000 m. C moves by their sum. The fixed support at A supplies -30 N along X.",
+  "checks": [
+    {"case":"PULL","id":"A","quantity":"fitDisplacement_m","expected":0,"absoluteTolerance":1e-12,"relativeTolerance":0},
+    {"case":"PULL","id":"B","quantity":"fitDisplacement_m","expected":0.0015,"absoluteTolerance":1e-12,"relativeTolerance":0},
+    {"case":"PULL","id":"C","quantity":"fitDisplacement_m","expected":0.0045,"absoluteTolerance":1e-12,"relativeTolerance":0},
+    {"case":"PULL","id":"A","quantity":"fitReaction_N","expected":-30,"absoluteTolerance":1e-9,"relativeTolerance":0},
+    {"case":"PULL","id":"B","quantity":"fitReaction_N","expected":0,"absoluteTolerance":1e-9,"relativeTolerance":0},
+    {"case":"PULL","id":"C","quantity":"fitReaction_N","expected":0,"absoluteTolerance":1e-9,"relativeTolerance":0},
+    {"case":"PULL","id":"J1","quantity":"extension_m","expected":0.0015,"absoluteTolerance":1e-12,"relativeTolerance":0},
+    {"case":"PULL","id":"H1","quantity":"extension_m","expected":0.003,"absoluteTolerance":1e-12,"relativeTolerance":0},
+    {"case":"PULL","id":"J1","quantity":"axialForce_N","expected":30,"absoluteTolerance":1e-9,"relativeTolerance":0},
+    {"case":"PULL","id":"H1","quantity":"axialForce_N","expected":30,"absoluteTolerance":1e-9,"relativeTolerance":0}
+  ]
+}
