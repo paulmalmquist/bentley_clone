@@ -1,3 +1,5 @@
+import { flexInventory, FLEX_FIELD_LABELS } from './flex-catalog.js';
+
 export const VERSION = '0.2.0';
 
 function escape(value) {
@@ -73,23 +75,54 @@ function codeTables(code) {
     (warnings ? '<ul>'+warnings+'</ul>' : '')+summary+detail;
 }
 
+function recordPage(model,title,recordType,body) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escape(model.name)} · ${escape(title)}</title><style>
+*{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;margin:3rem auto;padding:0 1.4rem;max-width:76rem;color:#142f37}header{border-top:5px solid #126458;border-bottom:1px solid #a5b8b3;padding:1rem 0}h1{line-height:1.13;font-size:2rem}h2{margin:2.3rem 0 .5rem}h3{font-size:1rem;margin:1.5rem 0 .3rem}.scroll{overflow-x:auto}table{font:13px/1.5 ui-monospace,monospace;border-collapse:collapse;width:100%}th,td{padding:.45rem .6rem;border-bottom:1px solid #d5dfdb;text-align:right}th{background:#edf3f0}td:first-child,th:first-child{text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}summary{cursor:pointer}@media print{body{margin:0;max-width:none}.scroll{overflow:visible}h2,h3{break-after:avoid}tr{break-inside:avoid}details{display:none}}</style>
+<header>Pipework · ${escape(recordType)} · v${VERSION}<h1>${escape(model.name)}</h1>${model.nodes.length} nodes · ${model.members.length} members · SI · global Z upward</header>
+${body}</html>`;
+}
+
+function snapshotBlock(snapshot, summary) {
+  return '<details><summary>'+escape(summary)+'</summary><pre>'+escape(JSON.stringify(snapshot,null,2))+'</pre></details>';
+}
+
+// A supplier record cannot supply structural, hydraulic, or code results. Render from
+// the current input only, even if the caller passed results cached from an older model.
+function supplierReport(model, caseId, inventory) {
+  const blocks = inventory.map(assembly => {
+    const entered = Object.entries(FLEX_FIELD_LABELS)
+      .filter(([field]) => Object.hasOwn(assembly,field) && field !== 'kind')
+      .map(([field,label]) => [label,assembly[field]]);
+    const missing = assembly.missing.map(field => FLEX_FIELD_LABELS[field]).join(', ');
+    const status = assembly.dataComplete ? 'All required supplier fields are recorded.' : 'Missing or unconfirmed: '+missing+'.';
+    return '<h3>'+escape(assembly.member)+' · '+escape(assembly.kind)+'</h3><p>'+escape(status)+'</p>'+
+      (entered.length ? table(['Supplier field','Recorded value'],entered) : '');
+  });
+  const snapshot = {version:VERSION,caseId,model,flexibleAssemblies:inventory,
+    analysisStatus:'unsupported-flexible-assembly',structural:null,hydraulic:null,codeCheck:null};
+  const body = '<h2>Flexible assembly supplier record</h2>'+
+    '<p>These entries document installed assemblies. Structural analysis, hydraulic analysis and B31.3 assessment are unavailable for this model. Field completeness records data entry only.</p>'+
+    blocks.join('')+snapshotBlock(snapshot,'Complete model and supplier inventory (SI JSON)');
+  return recordPage(model,'Flexible assembly supplier record','Supplier record',body);
+}
+
 // The complete SI input and output travel with the report for independent review.
 export function makeReport(model, caseId, structural, hydraulic, errors = {}, code = null) {
   const c = model.cases.find(c => c.id === caseId);
   if (!c) throw new Error('Choose an existing load case for the report.');
+  const inventory = flexInventory(model);
+  if (inventory.length) return supplierReport(model, caseId, inventory);
   if (structural && structural.caseId !== caseId) throw new Error('The solved load case differs from the requested report.');
   const block = (value, fn, reason) => value ? fn(value) : '<p>'+escape(reason)+'</p>';
   const snapshot = {version:VERSION,caseId,model,structural:structural??null,hydraulic:hydraulic??null,codeCheck:code??null,errors};
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(model.name)} · Pipework analysis</title><style>
-*{box-sizing:border-box}body{font:15px/1.55 system-ui,sans-serif;margin:3rem auto;padding:0 1.4rem;max-width:76rem;color:#142f37}header{border-top:5px solid #126458;border-bottom:1px solid #a5b8b3;padding:1rem 0}h1{line-height:1.13;font-size:2rem}h2{margin:2.3rem 0 .5rem}h3{font-size:1rem;margin:1.5rem 0 .3rem}.scroll{overflow-x:auto}table{font:13px/1.5 ui-monospace,monospace;border-collapse:collapse;width:100%}th,td{padding:.45rem .6rem;border-bottom:1px solid #d5dfdb;text-align:right}th{background:#edf3f0}td:first-child,th:first-child{text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}summary{cursor:pointer}@media print{body{margin:0;max-width:none}.scroll{overflow:visible}h2,h3{break-after:avoid}tr{break-inside:avoid}details{display:none}}</style>
-<header>Pipework · Calculation record · v${VERSION}<h1>${escape(model.name)}</h1>${model.nodes.length} nodes · ${model.members.length} members · SI · global Z upward</header>
-<h2>Structural case · ${escape(c.name)}</h2>
+  const body = `<h2>Structural case · ${escape(c.name)}</h2>
 <p>Gravity [${c.gravity.map(num).join(', ')}] m/s² · contents ${num(c.fluidDensity)} kg/m³ · temperature change ${num(c.deltaTemperature)} K · differential wall pressure ${num(c.pressure/1000)} kPa.</p>
 ${block(structural,structuralTables,errors.structural || 'Structural results unavailable for this report.')}
 ${model.design ? '<h2>ASME B31.3 code check</h2>'+block(code,codeTables,errors.code || 'Code check unavailable for this report.') : ''}
 <h2>Steady hydraulics</h2>
 ${block(hydraulic,hydraulicTables,errors.hydraulic || (model.hydraulics?'Hydraulic results unavailable for this report.':'Hydraulic boundary conditions were omitted.'))}
 <h2>Interpretation</h2><p>Structural members are linear-elastic beams with rigid joints; bends are arcs of straight segments with the Appendix D flexibility factor. Supports are fixed restraints, bilateral ground springs, or directional supports with optional one-way action, gaps and Coulomb friction, solved by contact iteration. Prescribed support movements apply on fixed axes. Pressure enters the hoop and closed-end longitudinal stresses and, when the design block requests it, axial pressure elongation; thrust at unbalanced ends is not applied. Hydraulic pressures are calculated independently. Nodal translations exclude interior deflection between nodes. Where a design block is present, ASME B31.3 checks use Appendix D stress intensification and the stated allowables. Dynamic loads, nozzle and flange checks, and design approval are outside this analysis.</p>
-<details><summary>Complete model and full-precision results (SI JSON)</summary><pre>${escape(JSON.stringify(snapshot,null,2))}</pre></details></html>`;
+${snapshotBlock(snapshot, 'Complete model and full-precision results (SI JSON)')}`;
+  return recordPage(model, 'Pipework analysis', 'Calculation record', body);
 }

@@ -1,0 +1,13 @@
+{
+  "member":"Joint",
+  "partNumber":"Sample joint",
+  "datasheet":"Synthetic bench datasheet",
+  "datasheetRevision":"B",
+  "source":"Illustrative measurement sheet",
+  "revision":"1",
+  "checks":[
+    {"axis":"axial","start":[0.001,10],"end":[0.004,70],"absoluteTolerance":1,"relativeTolerance":0},
+    {"axis":"lateral","start":[0,1],"end":[0.01,37],"absoluteTolerance":150,"relativeTolerance":0},
+    {"axis":"angular","start":[0.1,9],"end":[0.2,21],"absoluteTolerance":0.01,"relativeTolerance":0}
+  ]
+}

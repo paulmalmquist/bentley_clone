@@ -1,0 +1,8 @@
+{
+  "schemaVersion":1,
+  "modelName":"Flexible assembly intake",
+  "entries":[
+    {"id":"log-1","check":"Short range","cases":["Rest","Short"],"cycles":12,"source":"Illustrative shift log 1"},
+    {"id":"log-2","check":"Short range","cases":["Rest","Short"],"cycles":0.5,"source":"Illustrative shift log 2"}
+  ]
+}

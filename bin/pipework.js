@@ -6,6 +6,9 @@ import { solveHydraulics } from '../core/hydraulics.js';
 import { makeReport, VERSION } from '../core/report.js';
 import { compareReference } from '../core/compare.js';
 import { runCodeCheck } from '../core/b313.js';
+import { flexInventory } from '../core/flex-catalog.js';
+import { verifyFlexBench } from '../core/flex-bench.js';
+import { auditCycles } from '../core/cycle-register.js';
 
 const usage = `Usage: node bin/pipework.js COMMAND MODEL.json [ARG]
   validate                      Check model inputs and references.
@@ -15,19 +18,32 @@ const usage = `Usage: node bin/pipework.js COMMAND MODEL.json [ARG]
   report MODEL.json CASE        Print a standalone HTML calculation report.
   epanet                        Write a steady hydraulic EPANET .inp to stdout.
   codecheck                     Run the model's B31.3 checks; exit status 3 if any fails.
+  assemblies                    List supplier records and missing fields.
+  bench MODEL.json TEST.json    Compare measured stiffness with the supplier record.
+  cycles MODEL.json LOG.json    Reconcile recorded cycles by expansion check.
   compare MODEL.json REF.json   Compare named results with external targets.
 Example: node bin/pipework.js frame examples/cantilever.json TIP`;
 const [command, file, arg, ...rest] = process.argv.slice(2);
 const json = x => console.log(JSON.stringify(x,null,2));
 async function run() {
   if (command === '--help' || command === '-h') { console.log(usage); return; }
-  if (!file || rest.length || !['validate','frame','hydraulics','batch','report','compare','epanet','codecheck'].includes(command)) throw new Error(usage);
-  const needsArg = ['frame','report','compare'].includes(command);
+  if (!file || rest.length || !['validate','frame','hydraulics','batch','report','compare','epanet','codecheck','assemblies','bench','cycles'].includes(command)) throw new Error(usage);
+  const needsArg = ['frame','report','compare','bench','cycles'].includes(command);
   if (needsArg !== (arg !== undefined)) throw new Error(usage);
   const bytes = await readFile(file);
   const model = validateModel(JSON.parse(bytes));
   const context = {version:VERSION,model:model.name,inputSha256:createHash('sha256').update(bytes).digest('hex')};
   if (command === 'validate') { json({...context,schemaVersion:model.schemaVersion,cases:model.cases.map(c=>c.id)}); return; }
+  if (command === 'assemblies') { json({...context,assemblies:flexInventory(model)}); return; }
+  if (command === 'bench' || command === 'cycles') {
+    const sidecar = await readFile(arg);
+    const record = JSON.parse(sidecar);
+    const sidecarSha256 = createHash('sha256').update(sidecar).digest('hex');
+    const result = command === 'bench' ? verifyFlexBench(model,record) : auditCycles(model,record);
+    json({...context,sidecarSha256,...result});
+    if (command === 'bench' && !result.passed) process.exitCode=2;
+    return;
+  }
   if (command === 'frame') { json({...context,...solveFrame(model,arg)}); return; }
   if (command === 'hydraulics') { json({...context,...solveHydraulics(model)}); return; }
   if (command === 'codecheck') {
@@ -42,6 +58,10 @@ async function run() {
   }
   if (command === 'report') {
     if (!model.cases.some(c => c.id === arg)) throw new Error('Unknown structural case '+arg+'.');
+    if (model.members.some(m => m.flexibleAssembly)) {
+      console.log(makeReport(model,arg,null,null));
+      return;
+    }
     const errors = {};
     let frame = null, hydraulic = null;
     try { frame = solveFrame(model,arg); } catch (e) { errors.structural = e.message; }

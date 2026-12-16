@@ -38,6 +38,20 @@ def check(browser, width):
         with page.expect_download() as downloaded:
             page.locator("#export-model").click()
         assert json.loads(Path(downloaded.value.path()).read_text())["name"] == "Cantilever benchmark"
+        page.locator("#example").select_option("flex-intake")
+        expect(page.locator("h1")).to_have_text("Flexible assembly intake")
+        page.get_by_role("button", name="Use sample measurements").click()
+        expect(page.locator("#bench-result")).to_contain_text("3,600")
+        with page.expect_download() as downloaded:
+            page.locator("#export-report").click()
+        assert "unsupported-flexible-assembly" in Path(downloaded.value.path()).read_text()
+        page.get_by_role("button", name="Code check", exact=True).click()
+        register = page.locator("#cycle-register")
+        register.locator("input[type=file]").set_input_files(ROOT / "verification" / "flex-intake-cycles.json")
+        expect(register).to_contain_text("12.5")
+        expect(register).to_contain_text("No records")
+        register.locator("summary").first.click()
+        expect(register).to_contain_text("Illustrative shift log 1")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not remote_requests, remote_requests
         assert not errors, errors

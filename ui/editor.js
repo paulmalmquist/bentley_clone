@@ -1,4 +1,5 @@
 import { validateModel } from '../core/model.js';
+import { FLEX_FIELD_LABELS } from '../core/flex-catalog.js';
 
 const DOFS = ['X', 'Y', 'Z', 'Rx', 'Ry', 'Rz'];
 
@@ -43,26 +44,30 @@ function field(label, control) {
   return wrapper;
 }
 
-function textField(label, owner, key, onChange) {
+function textField(label, owner, key, onChange, optional = false) {
   const inp = el('input');
   inp.type = 'text';
-  inp.value = owner[key];
+  inp.value = owner[key] ?? '';
   if (onChange) {
     inp.addEventListener('change', () => onChange(inp));
   } else {
-    inp.addEventListener('input', () => { owner[key] = inp.value; });
+    inp.addEventListener('input', () => {
+      if (optional && !inp.value.trim()) delete owner[key];
+      else owner[key] = inp.value;
+    });
   }
   return field(label, inp);
 }
 
 // The stored value is SI. Only the input's displayed unit changes.
-function numberField(label, owner, key, multiplier = 1) {
+function numberField(label, owner, key, multiplier = 1, optional = false) {
   const inp = el('input');
   inp.type = 'number';
   inp.step = 'any';
   if (Number.isFinite(owner[key])) inp.value = Number((owner[key] * multiplier).toPrecision(15));
   inp.addEventListener('input', () => {
-    owner[key] = Number.isFinite(inp.valueAsNumber) ? inp.valueAsNumber / multiplier : null;
+    if (optional && inp.value === '' && !inp.validity.badInput) delete owner[key];
+    else owner[key] = Number.isFinite(inp.valueAsNumber) ? inp.valueAsNumber / multiplier : null;
   });
   return field(label, inp);
 }
@@ -125,10 +130,11 @@ function rowSummary(type, item) {
   }
 }
 
-export function openModelEditor(model, onSave) {
+export function openModelEditor(model, onSave, memberId) {
   let draft = structuredClone(model);
-  let tab = 'nodes';
-  const selected = { nodes: 0, members: 0, sections: 0, cases: 0 };
+  const memberIndex = model.members.findIndex(m => m.id === memberId);
+  let tab = memberIndex >= 0 ? 'members' : 'nodes';
+  const selected = { nodes: 0, members: Math.max(0, memberIndex), sections: 0, cases: 0 };
   const dialog = el('dialog', 'pipe-editor');
   const heading = el('h2', '', 'Edit model');
   dialog.setAttribute('aria-label', 'Edit model');
@@ -340,6 +346,7 @@ export function openModelEditor(model, onSave) {
       panel.append(sectionTitle('Connections'), grid(optionsSelect('From node', row.from, ids, v => { row.from = v; }),
         optionsSelect('To node', row.to, ids, v => { row.to = v; }),
         optionsSelect('Section', row.section, draft.sections.map(s => s.id), v => { row.section = v; })));
+      flexibleAssemblyEditor(panel, row);
     } else if (type === 'sections') {
       panel.append(sectionTitle('Tube section'), grid(numberField('Outside diameter (mm)', row, 'outerDiameter', 1000),
         numberField('Wall thickness (mm)', row, 'wallThickness', 1000)));
@@ -374,6 +381,37 @@ export function openModelEditor(model, onSave) {
       supportMotionEditor(panel, row);
     }
     panel.addEventListener('change', refreshSummary);
+  }
+
+  function flexibleAssemblyEditor(panel, member) {
+    const record = member.flexibleAssembly;
+    panel.append(sectionTitle('Flexible assembly supplier record'));
+    const kind = optionsSelect(FLEX_FIELD_LABELS.kind, record?.kind ?? '', record ? ['bellows', 'hose'] : ['', 'bellows', 'hose'], value => {
+      member.flexibleAssembly = {...record, kind: value};
+      render();
+      content.querySelector('[aria-label="Assembly type"]').focus();
+    });
+    const names = {'': 'No flexible assembly', bellows: 'Bellows expansion joint', hose: 'Flexible hose'};
+    for (const option of kind.querySelector('select').options) option.textContent = names[option.value];
+    panel.append(grid(kind));
+    if (!record) return;
+    panel.append(el('p', 'pe-hint', 'Enter values as supplied. Leave unknown values blank. Tagged assemblies are available for inventory review only.'));
+    panel.append(grid(...['manufacturer', 'partNumber', 'datasheet', 'revision'].map(key =>
+      textField(FLEX_FIELD_LABELS[key], record, key, null, true))));
+    const properties = el('details', 'pe-springs');
+    const numericKeys = ['installationLength','axialStiffness','lateralStiffness','angularStiffness','effectiveArea'];
+    const restraint = optionsSelect(FLEX_FIELD_LABELS.restraint, record.restraint ?? '', ['', 'unknown', 'unrestrained', 'tied'], value => {
+      if (value) record.restraint = value;
+      else delete record.restraint;
+    });
+    restraint.querySelector('option[value=""]').textContent = 'Unspecified';
+    properties.append(el('summary', '', 'Supplier properties · SI'),
+      grid(...numericKeys.map(key => numberField(FLEX_FIELD_LABELS[key], record, key, 1, true)), restraint));
+    panel.append(properties, action('Remove supplier record', () => {
+      delete member.flexibleAssembly;
+      render();
+      content.querySelector('[aria-label="Assembly type"]').focus();
+    }, 'pe-remove'));
   }
 
   function supportMotionEditor(panel, loadCase) {

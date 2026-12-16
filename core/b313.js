@@ -13,6 +13,7 @@
 // interior bending peak of straight members. Every row carries its inputs for hand checking.
 import { solveFrame } from './frame.js';
 import { validateModel } from './model.js';
+import { assertSupportedMembers } from './flex-scope.js';
 import { expandModel } from './geometry.js';
 import { bendFactors, teeFactors, pointFactors, sustainedIndices } from './fittings.js';
 import { resolveMaterial, allowableStress } from './materials.js';
@@ -245,6 +246,7 @@ const RUN = { sustained: sustainedCheck, expansion: expansionCheck, occasional: 
 export function runCodeCheck(model) {
   validateModel(model);
   if (!model.design) throw new Error('Add a design block (code B31.3, installation temperature and checks) to run a code check.');
+  assertSupportedMembers(model, 'B31.3 code check');
   const ctx = makeContext(model);
   const checks = model.design.checks.map(check => {
     const rows = RUN[check.type](ctx, check);

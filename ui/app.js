@@ -3,6 +3,9 @@ import {solveFrame} from '../core/frame.js';
 import {solveHydraulics} from '../core/hydraulics.js';
 import {makeEpanetInput} from '../core/epanet.js';
 import {makeReport} from '../core/report.js';
+import {flexInventory, FLEX_FIELD_LABELS} from '../core/flex-catalog.js';
+import {verifyFlexBench} from '../core/flex-bench.js';
+import {renderCycleRegister} from './cycle-register.js';
 import {runCodeCheck} from '../core/b313.js';
 import {renderViewport} from './viewport.js';
 import {openModelEditor} from './editor.js';
@@ -10,12 +13,13 @@ import {openModelEditor} from './editor.js';
 const el = id => document.getElementById(id);
 const storageKey = 'pipework.workspace.v1';
 const state = {
-  model: null, caseId: null, mode: 'structural', view: 'iso', kind: 'node', selected: null,
+  model: null, example: null, flexRecords: [], caseId: null, mode: 'structural', view: 'iso', kind: 'node', selected: null,
   structural: null, hydraulic: null, structuralError: '', hydraulicError: '', code: null, codeError: ''
 };
 const MODES = ['structural', 'hydraulic', 'code'];
 const CHECK_NAMES = {sustained: 'Sustained', expansion: 'Expansion range', occasional: 'Occasional', pressure: 'Pressure thickness'};
 let openRequest = 0;
+let benchRequest = 0;
 
 function element(tag, className, content) {
   const item = document.createElement(tag);
@@ -66,7 +70,7 @@ function extreme(rows, measure, min = false) {
 function saveWorkspace() {
   try {
     localStorage.setItem(storageKey, JSON.stringify({
-      model: state.model, caseId: state.caseId, mode: state.mode, view: state.view
+      model: state.model, example: state.example, caseId: state.caseId, mode: state.mode, view: state.view
     }));
     el('save-state').textContent = 'Saved in this browser';
     el('save-state').classList.remove('warn');
@@ -117,6 +121,11 @@ function setModel(model, options = {}) {
   validateModel(model);
   const existing = state.selected;
   state.model = model;
+  state.example = options.example ?? null;
+  state.flexRecords = flexInventory(model);
+  ++benchRequest;
+  el('bench-result').replaceChildren();
+  el('bench-result').hidden = true;
   state.caseId = model.cases.find(c => c.id === options.caseId)?.id ?? model.cases[0].id;
   state.mode = MODES.includes(options.mode) ? options.mode : 'structural';
   state.view = ['iso', 'plan', 'front'].includes(options.view) ? options.view : 'iso';
@@ -146,7 +155,7 @@ async function loadExample(name, startupNotice) {
       model = await response.json();
     }
     if (request !== openRequest) return;
-    setModel(model);
+    setModel(model, {example:name});
     if (startupNotice) showNotice(startupNotice);
   } catch (error) {
     if (request !== openRequest) return;
@@ -186,6 +195,57 @@ function definitionList(pairs, className = '') {
     list.append(row);
   }
   return list;
+}
+
+function renderFlexInventory() {
+  const list = el('flex-list');
+  list.replaceChildren();
+  el('flex-inventory').hidden = !state.flexRecords.length;
+  el('bench-sample').hidden = state.example !== 'flex-intake';
+  for (const r of state.flexRecords) {
+    const item = element('li');
+    const label = (r.kind === 'bellows' ? 'Bellows' : 'Flexible hose') + ' · ' + r.member;
+    const description = element('div');
+    const source = [r.manufacturer, r.partNumber, r.datasheet, r.revision && 'Rev ' + r.revision].filter(Boolean);
+    description.append(element('strong', '', label));
+    if (source.length) description.append(element('p', '', source.join(' · ')));
+    description.append(element('p', '', r.dataComplete ? 'Supplier fields entered' :
+      'Missing ' + r.missing.map(key => FLEX_FIELD_LABELS[key] || key).join(', ')));
+    const edit = element('button', 'button small', 'Edit record');
+    edit.type = 'button';
+    edit.setAttribute('aria-label', 'Edit supplier record for ' + r.member);
+    edit.addEventListener('click', () => editWorkspace(r.member));
+    item.append(description, edit);
+    list.append(item);
+  }
+}
+
+function renderBenchCheck(result) {
+  const region = el('bench-result');
+  const heading = element('h3','',result.passed ? 'Bench record within tolerance' : 'Bench record outside tolerance');
+  const provenance = element('p','', [
+    'Member ' + result.member,
+    'Bench ' + result.source + ' · Rev ' + result.revision,
+    'Part ' + result.partNumber,
+    'Datasheet ' + result.datasheet + ' · Rev ' + result.datasheetRevision
+  ].join(' / '));
+  const box = element('div','table-scroll');
+  const table = element('table');
+  table.setAttribute('aria-label','Bench rate comparison by measurement window');
+  const headers = table.createTHead().insertRow();
+  for (const name of ['Axis','Rate unit','Supplier','Measured','Difference','Tolerance','Result']) {
+    const cell = element('th','',name);
+    cell.scope = 'col';
+    headers.append(cell);
+  }
+  const body = table.createTBody();
+  for (const c of result.checks) {
+    const tr = body.insertRow();
+    const values = [c.axis,c.rateUnit,c.referenceRate,c.measuredRate,c.deltaRate,c.limit,c.pass ? 'Within' : 'Outside'];
+    for (const value of values) tr.insertCell().textContent = typeof value === 'number' ? formatted(value,7) : value;
+  }
+  box.append(table);
+  region.replaceChildren(heading,provenance,box);
 }
 
 function renderInventory() {
@@ -536,6 +596,8 @@ function render() {
   document.title = state.model.name + ' · Pipework';
   renderCases();
   renderInventory();
+  renderFlexInventory();
+  renderCycleRegister(el('cycle-register'),state.model,state.mode === 'code');
   setPressed('[data-mode]', 'mode', state.mode);
   setPressed('[data-view]', 'view', state.view);
   renderMetrics();
@@ -558,7 +620,8 @@ function render() {
   renderSelection();
   el('edit-model').disabled = false;
   el('export-model').disabled = false;
-  el('export-report').disabled = !state.structural && !state.hydraulic;
+  el('export-report').textContent = state.flexRecords.length ? 'Export supplier record' : 'Export report';
+  el('export-report').disabled = !state.structural && !state.hydraulic && !state.flexRecords.length;
 }
 
 function download(text, type, name) {
@@ -582,6 +645,39 @@ el('example').addEventListener('change', event => {
   if (selected) loadExample(selected);
 });
 
+async function checkBenchRecord(read) {
+  const request = ++benchRequest;
+  const region = el('bench-result');
+  region.hidden = false;
+  region.textContent = 'Reading bench record…';
+  try {
+    const record = JSON.parse(await read());
+    if (request !== benchRequest) return;
+    renderBenchCheck(verifyFlexBench(state.model, record));
+  } catch (error) {
+    if (request === benchRequest) region.textContent = 'Bench record could not be checked. ' + error.message;
+  }
+}
+el('bench-open').addEventListener('click', () => el('bench-file').click());
+el('bench-file').addEventListener('change', event => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (file) checkBenchRecord(() => {
+    if (file.size > 4 * 1024 * 1024) throw new Error('The file exceeds 4 MiB.');
+    return file.text();
+  });
+});
+el('bench-sample').addEventListener('click', () => {
+  if (state.example !== 'flex-intake') return;
+  checkBenchRecord(async () => {
+    const bundled = document.getElementById('bundled-bench');
+    if (bundled) return bundled.textContent;
+    const response = await fetch('./examples/flex-intake-bench.json');
+    if (!response.ok) throw new Error('Could not read the sample measurement record.');
+    return response.text();
+  });
+});
+
 el('import-model').addEventListener('click',() => el('file-input').click());
 el('file-input').addEventListener('change', async event => {
   const file = event.target.files[0];
@@ -598,13 +694,14 @@ el('file-input').addEventListener('change', async event => {
   }
 });
 
-el('edit-model').addEventListener('click', () => {
+function editWorkspace(memberId) {
   if (!state.model) return;
   openModelEditor(state.model, model => {
     ++openRequest;
     setModel(model, {caseId:state.caseId,mode:state.mode,view:state.view,preserve:true});
-  });
-});
+  }, memberId);
+}
+el('edit-model').addEventListener('click', () => editWorkspace());
 
 el('export-model').addEventListener('click', () => {
   download(JSON.stringify(state.model,null,2) + '\n', 'application/json', filename() + '.json');

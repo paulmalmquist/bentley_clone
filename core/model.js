@@ -132,6 +132,23 @@ function checkNode(node, path) {
 
 const sectionFields = ['outerDiameter', 'wallThickness', 'youngModulus', 'poissonRatio', 'density', 'thermalExpansion'];
 
+function checkFlexibleAssembly(assembly, path) {
+  const textLimits = { manufacturer: 160, partNumber: 160, datasheet: 1024, revision: 160 };
+  const quantities = ['installationLength', 'axialStiffness', 'lateralStiffness', 'angularStiffness', 'effectiveArea'];
+  record(assembly, path, ['kind'], [...Object.keys(textLimits), ...quantities, 'restraint']);
+  if (!['bellows', 'hose'].includes(assembly.kind)) fail(`${path}.kind`, 'expected bellows or hose');
+  for (const [key, limit] of Object.entries(textLimits)) {
+    if (Object.hasOwn(assembly, key)) label(assembly[key], `${path}.${key}`, limit);
+  }
+  // Omit an unknown supplier value. Zero must never become an inferred catalogue rate.
+  for (const key of quantities) {
+    if (Object.hasOwn(assembly, key)) positive(assembly[key], `${path}.${key}`);
+  }
+  if (Object.hasOwn(assembly, 'restraint') && !['unrestrained', 'tied', 'unknown'].includes(assembly.restraint)) {
+    fail(`${path}.restraint`, 'expected unrestrained, tied or unknown');
+  }
+}
+
 function table(rows, path) {
   array(rows, path, 2, 200);
   for (const [i, row] of rows.entries()) {
@@ -277,6 +294,7 @@ export function validateModel(model) {
     foreignKey(member.from, `${path}.from`, nodes);
     foreignKey(member.to, `${path}.to`, nodes);
     foreignKey(member.section, `${path}.section`, sections);
+    if (Object.hasOwn(member, 'flexibleAssembly')) checkFlexibleAssembly(member.flexibleAssembly, `${path}.flexibleAssembly`);
     const a = nodes.get(member.from);
     const b = nodes.get(member.to);
     const length = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
@@ -286,7 +304,7 @@ export function validateModel(model) {
     pairs.add(pair);
     connectedNodes.add(a.id);
     connectedNodes.add(b.id);
-  });
+  }, ['flexibleAssembly']);
   for (const id of nodes.keys()) {
     if (!connectedNodes.has(id)) fail('nodes', `node "${id}" has no attached member`);
   }
